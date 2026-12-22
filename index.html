@@ -1,0 +1,1825 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCADA SIMULATOR PORTAL — Industrial Process & Facility Control</title>
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS & INDUSTRIAL DARK THEME
+       ========================================================================== */
+    :root {
+      --bg-deep: #070b14;
+      --bg-surface: #0d1424;
+      --bg-panel: rgba(15, 23, 42, 0.72);
+      --bg-panel-hover: rgba(20, 31, 56, 0.88);
+      --border-subtle: rgba(148, 163, 184, 0.14);
+      --border-bright: rgba(148, 163, 184, 0.28);
+
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      /* Subsystem Accent Colors */
+      --accent-elec: #f59e0b;
+      --accent-elec-glow: rgba(245, 158, 11, 0.22);
+      --accent-soft: #06b6d4;
+      --accent-soft-glow: rgba(6, 182, 212, 0.22);
+      --accent-ro: #3b82f6;
+      --accent-ro-glow: rgba(59, 130, 246, 0.22);
+      --accent-degas: #10b981;
+      --accent-degas-glow: rgba(16, 185, 129, 0.22);
+
+      --status-ok: #10b981;
+      --status-warn: #f59e0b;
+
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+      --radius-sm: 6px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      --transition-med: 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-deep);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.5;
+      overflow-x: hidden;
+      /* Technical blueprint grid overlay + subtle radial ambient glow */
+      background-image:
+        radial-gradient(circle at 15% 10%, rgba(59, 130, 246, 0.08), transparent 40%),
+        radial-gradient(circle at 85% 20%, rgba(16, 185, 129, 0.06), transparent 38%),
+        linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+      background-attachment: fixed;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: inherit;
+    }
+
+    /* ==========================================================================
+       TOP HMI STATUS HEADER
+       ========================================================================== */
+    .hmi-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(7, 11, 20, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 0.85rem 1.5rem;
+    }
+
+    .hmi-header-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+    }
+
+    .brand-logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(16, 185, 129, 0.2));
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 18px rgba(59, 130, 246, 0.18);
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .brand-subtitle {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      letter-spacing: 0.02em;
+    }
+
+    .header-telemetry {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.85rem;
+    }
+
+    .heartbeat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 0.75rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: #34d399;
+      letter-spacing: 0.04em;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--status-ok);
+      box-shadow: 0 0 8px var(--status-ok);
+      animation: pulseLed 1.8s infinite ease-in-out;
+    }
+
+    @keyframes pulseLed {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .clock-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      padding: 0.25rem 0.75rem;
+      border-left: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+    }
+
+    .clock-time {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: 0.05em;
+    }
+
+    .clock-date {
+      font-size: 0.68rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-bright);
+      border-radius: 8px;
+      padding: 2px;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .lang-btn {
+      padding: 0.3rem 0.6rem;
+      border-radius: 6px;
+      color: var(--text-secondary);
+      transition: all var(--transition-fast);
+    }
+
+    .lang-btn.active {
+      background: rgba(59, 130, 246, 0.22);
+      color: #93c5fd;
+      box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.4);
+    }
+
+    /* ==========================================================================
+       MAIN CONTAINER
+       ========================================================================== */
+    .main-container {
+      width: 100%;
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 1.5rem 1.5rem 2.5rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* ==========================================================================
+       INTERACTIVE PROCESS FLOW / SYSTEM TOPOLOGY STRIP
+       ========================================================================== */
+    .topology-panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 1.15rem 1.35rem;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    }
+
+    .panel-header-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .section-label {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .section-label::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--accent-ro);
+      display: inline-block;
+    }
+
+    .topology-hint {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    .topology-svg-wrap {
+      width: 100%;
+      overflow-x: auto;
+      padding-bottom: 0.25rem;
+    }
+
+    .topology-svg {
+      width: 100%;
+      min-width: 760px;
+      height: auto;
+      display: block;
+    }
+
+    .topo-node {
+      cursor: pointer;
+      transition: transform var(--transition-fast), filter var(--transition-fast);
+    }
+
+    .topo-node:hover .topo-box,
+    .topo-node.active-hover .topo-box {
+      stroke-width: 2.2;
+      filter: drop-shadow(0 0 10px currentColor);
+    }
+
+    .flow-line {
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+    }
+
+    .flow-dash {
+      fill: none;
+      stroke-width: 2.5;
+      stroke-dasharray: 6 14;
+      animation: flowMove 1.4s linear infinite;
+    }
+
+    .flow-dash-slow {
+      fill: none;
+      stroke-width: 2;
+      stroke-dasharray: 4 12;
+      animation: flowMove 2.2s linear infinite;
+    }
+
+    @keyframes flowMove {
+      from { stroke-dashoffset: 40; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    /* ==========================================================================
+       FILTER & CONTROLS BAR
+       ========================================================================== */
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 0.75rem 1rem;
+      backdrop-filter: blur(8px);
+    }
+
+    .filter-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .filter-pill {
+      padding: 0.45rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--border-subtle);
+      transition: all var(--transition-fast);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .filter-pill:hover {
+      color: var(--text-primary);
+      border-color: var(--border-bright);
+    }
+
+    .filter-pill.active {
+      background: rgba(59, 130, 246, 0.18);
+      border-color: rgba(59, 130, 246, 0.55);
+      color: #bfdbfe;
+      font-weight: 600;
+    }
+
+    .pill-count {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      padding: 0.1rem 0.4rem;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.15);
+    }
+
+    .controls-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      flex: 1;
+      justify-content: flex-end;
+      min-width: 240px;
+    }
+
+    .search-wrap {
+      position: relative;
+      flex: 1;
+      max-width: 280px;
+      min-width: 180px;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 0.75rem;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 0.48rem 0.75rem 0.48rem 2.2rem;
+      border-radius: 8px;
+      background: rgba(7, 11, 20, 0.75);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-size: 0.84rem;
+      font-family: var(--font-sans);
+      outline: none;
+      transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+    }
+
+    .search-input:focus {
+      border-color: rgba(59, 130, 246, 0.6);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+    }
+
+    .telemetry-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.48rem 0.85rem;
+      border-radius: 8px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #34d399;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 600;
+      transition: all var(--transition-fast);
+      white-space: nowrap;
+    }
+
+    .telemetry-toggle-btn.paused {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.4);
+      color: #fbbf24;
+    }
+
+    /* ==========================================================================
+       4-MODULE CARDS GRID
+       ========================================================================== */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.35rem;
+    }
+
+    .module-card {
+      position: relative;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 1.4rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.1rem;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: transform var(--transition-med), border-color var(--transition-med), box-shadow var(--transition-med), background var(--transition-med);
+      overflow: hidden;
+    }
+
+    /* Top color accent bar */
+    .module-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: var(--card-accent);
+      opacity: 0.85;
+    }
+
+    .module-card:hover,
+    .module-card.highlighted {
+      transform: translateY(-4px);
+      background: var(--bg-panel-hover);
+      border-color: var(--card-accent);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4), 0 0 24px var(--card-glow);
+    }
+
+    .module-card.hidden-card {
+      display: none;
+    }
+
+    /* Card theme bindings */
+    .module-card[data-theme="elec"] {
+      --card-accent: var(--accent-elec);
+      --card-glow: var(--accent-elec-glow);
+    }
+    .module-card[data-theme="soft"] {
+      --card-accent: var(--accent-soft);
+      --card-glow: var(--accent-soft-glow);
+    }
+    .module-card[data-theme="ro"] {
+      --card-accent: var(--accent-ro);
+      --card-glow: var(--accent-ro-glow);
+    }
+    .module-card[data-theme="degas"] {
+      --card-accent: var(--accent-degas);
+      --card-glow: var(--accent-degas-glow);
+    }
+
+    .card-top-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .badge-group {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .sys-id-badge {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 0.22rem 0.55rem;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--card-accent);
+      color: var(--card-accent);
+      letter-spacing: 0.06em;
+    }
+
+    .cat-tag {
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 0.22rem 0.6rem;
+      border-radius: 6px;
+      background: rgba(148, 163, 184, 0.1);
+      color: var(--text-secondary);
+    }
+
+    .status-ready {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: #34d399;
+      letter-spacing: 0.06em;
+    }
+
+    .card-body-row {
+      display: flex;
+      gap: 1.15rem;
+      align-items: flex-start;
+    }
+
+    .schematic-box {
+      width: 82px;
+      height: 82px;
+      flex-shrink: 0;
+      border-radius: 12px;
+      background: rgba(7, 11, 20, 0.75);
+      border: 1px solid var(--border-subtle);
+      display: grid;
+      place-items: center;
+      padding: 0.45rem;
+      box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.45);
+    }
+
+    .card-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .card-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: 0.02em;
+      margin-bottom: 0.35rem;
+    }
+
+    .card-desc {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    /* Live Simulated Telemetry Strip */
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.6rem;
+      background: rgba(7, 11, 20, 0.65);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 0.65rem 0.75rem;
+    }
+
+    .tele-item {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+
+    .tele-label {
+      font-size: 0.66rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .tele-value {
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      transition: color 200ms ease;
+    }
+
+    .tele-value.accent {
+      color: var(--card-accent);
+    }
+
+    /* Filename pill & Action Buttons */
+    .card-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--border-subtle);
+      margin-top: auto;
+    }
+
+    .file-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border-subtle);
+      padding: 0.3rem 0.55rem;
+      border-radius: 6px;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.52rem 1rem;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--card-accent);
+      color: #070b14;
+      transition: filter var(--transition-fast), transform var(--transition-fast);
+      box-shadow: 0 4px 14px var(--card-glow);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.12);
+      transform: translateY(-1px);
+    }
+
+    .btn-icon, .btn-detail {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.52rem 0.7rem;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      background: rgba(148, 163, 184, 0.1);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      transition: all var(--transition-fast);
+    }
+
+    .btn-icon:hover, .btn-detail:hover {
+      background: rgba(148, 163, 184, 0.2);
+      border-color: var(--border-bright);
+    }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 3rem 1.5rem;
+      background: var(--bg-panel);
+      border: 1px dashed var(--border-bright);
+      border-radius: var(--radius-lg);
+      color: var(--text-secondary);
+      display: none;
+    }
+
+    /* ==========================================================================
+       DETAIL MODAL
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(3, 6, 14, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--transition-med);
+    }
+
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal-dialog {
+      width: 100%;
+      max-width: 580px;
+      background: #0d1424;
+      border: 1px solid var(--border-bright);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      transform: translateY(14px) scale(0.98);
+      transition: transform var(--transition-med);
+    }
+
+    .modal-backdrop.open .modal-dialog {
+      transform: translateY(0) scale(1);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1.15rem 1.4rem;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(15, 23, 42, 0.7);
+    }
+
+    .modal-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .modal-close {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      color: var(--text-secondary);
+      background: rgba(148, 163, 184, 0.08);
+      transition: all var(--transition-fast);
+    }
+
+    .modal-close:hover {
+      background: rgba(239, 68, 68, 0.2);
+      color: #fca5a5;
+    }
+
+    .modal-body {
+      padding: 1.4rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.15rem;
+    }
+
+    .modal-desc {
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    .modal-section-title {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    .component-list {
+      list-style: none;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+
+    .component-list li {
+      font-size: 0.82rem;
+      color: var(--text-primary);
+      background: rgba(7, 11, 20, 0.65);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 0.5rem 0.7rem;
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .component-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .modal-footer {
+      padding: 1rem 1.4rem;
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(7, 11, 20, 0.6);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    /* ==========================================================================
+       SCADA BOTTOM STATUS BAR / FOOTER
+       ========================================================================== */
+    .scada-footer {
+      background: rgba(7, 11, 20, 0.92);
+      border-top: 1px solid var(--border-subtle);
+      padding: 0.75rem 1.5rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    .scada-footer-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .shortcut-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.85rem;
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 0.1rem 0.42rem;
+      border-radius: 4px;
+      background: rgba(148, 163, 184, 0.14);
+      border: 1px solid var(--border-bright);
+      color: var(--text-primary);
+      font-weight: 700;
+      margin-right: 0.25rem;
+    }
+
+    /* ==========================================================================
+       SVG MINI-SCHEMATIC ANIMATIONS
+       ========================================================================== */
+    @keyframes sparkPulse {
+      0%, 100% { opacity: 1; filter: drop-shadow(0 0 4px #f59e0b); }
+      50% { opacity: 0.5; filter: none; }
+    }
+    .anim-spark { animation: sparkPulse 1.6s infinite ease-in-out; }
+
+    @keyframes waterWave {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-2.5px); }
+    }
+    .anim-wave { animation: waterWave 2.2s infinite ease-in-out; }
+
+    @keyframes needleSwing {
+      0%, 100% { transform: rotate(-18deg); }
+      50% { transform: rotate(16deg); }
+    }
+    .anim-needle {
+      transform-origin: 48px 26px;
+      animation: needleSwing 3s infinite ease-in-out;
+    }
+
+    /* ==========================================================================
+       RESPONSIVE BREAKPOINTS
+       ========================================================================== */
+    @media (max-width: 960px) {
+      .cards-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .hmi-header {
+        padding: 0.75rem 1rem;
+      }
+      .main-container {
+        padding: 1rem 1rem 2rem;
+      }
+      .clock-box {
+        border-left: none;
+        padding-left: 0;
+        align-items: flex-start;
+      }
+      .card-body-row {
+        flex-direction: column;
+      }
+      .schematic-box {
+        width: 68px;
+        height: 68px;
+      }
+      .telemetry-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .component-list {
+        grid-template-columns: 1fr;
+      }
+      .card-footer {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .card-actions {
+        justify-content: flex-end;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ========================================================================
+       1. TOP HMI STATUS HEADER
+       ======================================================================== -->
+  <header class="hmi-header">
+    <div class="hmi-header-inner">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="3" width="20" height="14" rx="2.5" stroke="#60a5fa" stroke-width="1.8"/>
+            <path d="M6 12L9.5 8.5L12.5 11.5L17.5 6.5" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M8 21H16M12 17V21" stroke="#94a3b8" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">SCADA SIMULATOR PORTAL</div>
+          <div class="brand-subtitle" data-i18n="subtitle">Interactive Industrial Process &amp; Facility Control</div>
+        </div>
+      </div>
+
+      <div class="header-telemetry">
+        <div class="heartbeat-pill">
+          <span class="pulse-dot"></span>
+          <span>4 MODULES READY // GITHUB PAGES</span>
+        </div>
+
+        <div class="clock-box" aria-live="polite">
+          <span class="clock-time" id="hmiClock">--:--:--</span>
+          <span class="clock-date" id="hmiDate">---, -- --- ----</span>
+        </div>
+
+        <div class="lang-toggle" role="group" aria-label="Language Switcher">
+          <button type="button" class="lang-btn active" id="btnLangID" onclick="setLanguage('id')">ID</button>
+          <button type="button" class="lang-btn" id="btnLangEN" onclick="setLanguage('en')">EN</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       MAIN PORTAL WORKSPACE
+       ======================================================================== -->
+  <main class="main-container">
+
+    <!-- 2. INTERACTIVE PROCESS FLOW / SYSTEM TOPOLOGY STRIP -->
+    <section class="topology-panel" aria-label="System Topology">
+      <div class="panel-header-row">
+        <div class="section-label" data-i18n="topoTitle">TOPOLOGI SISTEM &amp; ALUR PROSES</div>
+        <div class="topology-hint" data-i18n="topoHint">Arahkan kursor untuk sorot modul • Klik node untuk fokus ke kartu simulator</div>
+      </div>
+
+      <div class="topology-svg-wrap">
+        <svg class="topology-svg" viewBox="0 0 1120 155" xmlns="http://www.w3.org/2000/svg">
+          <!-- Power Distribution Bus (Amber) from Electrical to all 3 water/hydronic systems -->
+          <path class="flow-line" stroke="rgba(245,158,11,0.28)" d="M 135 112 L 135 138 L 995 138" />
+          <path class="flow-dash-slow" stroke="#f59e0b" d="M 135 112 L 135 138 L 995 138" />
+          <!-- Branch up to Softened Water -->
+          <path class="flow-line" stroke="rgba(245,158,11,0.35)" d="M 425 138 L 425 112" />
+          <path class="flow-dash-slow" stroke="#f59e0b" d="M 425 138 L 425 112" />
+          <!-- Branch up to RO Module -->
+          <path class="flow-line" stroke="rgba(245,158,11,0.35)" d="M 710 138 L 710 112" />
+          <path class="flow-dash-slow" stroke="#f59e0b" d="M 710 138 L 710 112" />
+          <!-- Branch up to Pressure Degassing -->
+          <path class="flow-line" stroke="rgba(245,158,11,0.35)" d="M 995 138 L 995 112" />
+          <path class="flow-dash-slow" stroke="#f59e0b" d="M 995 138 L 995 112" />
+
+          <!-- Label for Power Bus -->
+          <text x="275" y="132" fill="#f59e0b" font-family="monospace" font-size="10" font-weight="700" letter-spacing="1">400V 3-PHASE POWER BUS</text>
+
+          <!-- Process Water Pipe: Softened Water -> RO Module -->
+          <path class="flow-line" stroke="rgba(6,182,212,0.3)" d="M 540 62 L 595 62" />
+          <path class="flow-dash" stroke="#06b6d4" d="M 540 62 L 595 62" />
+          <polygon points="595,57 603,62 595,67" fill="#06b6d4" />
+          <text x="546" y="51" fill="#67e8f9" font-family="monospace" font-size="9.5">SOFT WATER</text>
+
+          <!-- Process Water Pipe: RO Module -> Pressure Degassing -->
+          <path class="flow-line" stroke="rgba(59,130,246,0.3)" d="M 825 62 L 880 62" />
+          <path class="flow-dash" stroke="#3b82f6" d="M 825 62 L 880 62" />
+          <polygon points="880,57 888,62 880,67" fill="#3b82f6" />
+          <text x="832" y="51" fill="#93c5fd" font-family="monospace" font-size="9.5">PERMEATE</text>
+
+          <!-- NODE 01: ELECTRICAL -->
+          <g class="topo-node" data-target="sys-01" style="color:#f59e0b" onclick="focusModuleCard('sys-01')" onmouseenter="highlightCard('sys-01', true)" onmouseleave="highlightCard('sys-01', false)">
+            <rect class="topo-box" x="20" y="16" width="230" height="94" rx="12" fill="#0d1424" stroke="#f59e0b" stroke-width="1.5"/>
+            <rect x="32" y="28" width="54" height="18" rx="4" fill="rgba(245,158,11,0.16)"/>
+            <text x="40" y="40" fill="#f59e0b" font-family="monospace" font-size="10" font-weight="700">SYS-01</text>
+            <circle cx="232" cy="36" r="4" fill="#10b981"/>
+            <text x="32" y="68" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13.5" font-weight="700">ELECTRICAL</text>
+            <text x="32" y="88" fill="#94a3b8" font-family="monospace" font-size="10.5">Main Switchgear &amp; Bus</text>
+          </g>
+
+          <!-- NODE 02: SOFTENED WATER SUPPLY -->
+          <g class="topo-node" data-target="sys-02" style="color:#06b6d4" onclick="focusModuleCard('sys-02')" onmouseenter="highlightCard('sys-02', true)" onmouseleave="highlightCard('sys-02', false)">
+            <rect class="topo-box" x="310" y="16" width="230" height="94" rx="12" fill="#0d1424" stroke="#06b6d4" stroke-width="1.5"/>
+            <rect x="322" y="28" width="54" height="18" rx="4" fill="rgba(6,182,212,0.16)"/>
+            <text x="330" y="40" fill="#06b6d4" font-family="monospace" font-size="10" font-weight="700">SYS-02</text>
+            <circle cx="522" cy="36" r="4" fill="#10b981"/>
+            <text x="322" y="68" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">SOFTENED WATER</text>
+            <text x="322" y="88" fill="#94a3b8" font-family="monospace" font-size="10.5">Pre-Treatment &amp; Resin</text>
+          </g>
+
+          <!-- NODE 03: RO MODULE -->
+          <g class="topo-node" data-target="sys-03" style="color:#3b82f6" onclick="focusModuleCard('sys-03')" onmouseenter="highlightCard('sys-03', true)" onmouseleave="highlightCard('sys-03', false)">
+            <rect class="topo-box" x="603" y="16" width="222" height="94" rx="12" fill="#0d1424" stroke="#3b82f6" stroke-width="1.5"/>
+            <rect x="615" y="28" width="54" height="18" rx="4" fill="rgba(59,130,246,0.16)"/>
+            <text x="623" y="40" fill="#3b82f6" font-family="monospace" font-size="10" font-weight="700">SYS-03</text>
+            <circle cx="807" cy="36" r="4" fill="#10b981"/>
+            <text x="615" y="68" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13.5" font-weight="700">RO MODULE</text>
+            <text x="615" y="88" fill="#94a3b8" font-family="monospace" font-size="10.5">Reverse Osmosis Skid</text>
+          </g>
+
+          <!-- NODE 04: PRESSURE DEGASSING SYSTEM -->
+          <g class="topo-node" data-target="sys-04" style="color:#10b981" onclick="focusModuleCard('sys-04')" onmouseenter="highlightCard('sys-04', true)" onmouseleave="highlightCard('sys-04', false)">
+            <rect class="topo-box" x="888" y="16" width="214" height="94" rx="12" fill="#0d1424" stroke="#10b981" stroke-width="1.5"/>
+            <rect x="900" y="28" width="54" height="18" rx="4" fill="rgba(16,185,129,0.16)"/>
+            <text x="908" y="40" fill="#10b981" font-family="monospace" font-size="10" font-weight="700">SYS-04</text>
+            <circle cx="1084" cy="36" r="4" fill="#10b981"/>
+            <text x="900" y="68" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="12.5" font-weight="700">PRESSURE DEGASSING</text>
+            <text x="900" y="88" fill="#94a3b8" font-family="monospace" font-size="10.5">Hydronic Pressurization</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- 3. FILTER & CONTROLS BAR -->
+    <section class="controls-bar" aria-label="Filter and Controls">
+      <div class="filter-pills" role="tablist">
+        <button type="button" class="filter-pill active" data-filter="all" onclick="setFilter('all', this)">
+          <span data-i18n="filterAll">Semua Sistem</span> <span class="pill-count">4</span>
+        </button>
+        <button type="button" class="filter-pill" data-filter="electrical" onclick="setFilter('electrical', this)">
+          <span data-i18n="filterElec">Elektrikal</span> <span class="pill-count">1</span>
+        </button>
+        <button type="button" class="filter-pill" data-filter="water" onclick="setFilter('water', this)">
+          <span data-i18n="filterWater">Pengolahan Air</span> <span class="pill-count">2</span>
+        </button>
+        <button type="button" class="filter-pill" data-filter="hydronic" onclick="setFilter('hydronic', this)">
+          <span data-i18n="filterHydronic">Hidronik / Tekanan</span> <span class="pill-count">1</span>
+        </button>
+      </div>
+
+      <div class="controls-right">
+        <div class="search-wrap">
+          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+          </svg>
+          <input type="text" id="searchInput" class="search-input" placeholder="Cari modul atau kata kunci..." oninput="applyFilters()" aria-label="Search modules" />
+        </div>
+
+        <button type="button" id="telemetryToggleBtn" class="telemetry-toggle-btn" onclick="toggleTelemetry()">
+          <span class="pulse-dot" id="teleDot"></span>
+          <span id="teleBtnLabel" data-i18n="teleLive">LIVE TELEMETRI: ON</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. INTERACTIVE 4-MODULE CARDS GRID -->
+    <section class="cards-grid" id="cardsGrid" aria-label="SCADA Simulator Modules">
+
+      <!-- CARD 01: ELECTRICAL -->
+      <article class="module-card" id="sys-01" data-category="electrical" data-theme="elec" data-keywords="electrical switchgear power bus voltage breaker trafo listrik">
+        <div class="card-top-meta">
+          <div class="badge-group">
+            <span class="sys-id-badge">SYS-01</span>
+            <span class="cat-tag" data-i18n="catElec">Distribusi Listrik</span>
+          </div>
+          <span class="status-ready"><span class="pulse-dot"></span>READY</span>
+        </div>
+
+        <div class="card-body-row">
+          <div class="schematic-box" aria-hidden="true">
+            <!-- Animated Electrical Busbar & Lightning SVG -->
+            <svg width="62" height="62" viewBox="0 0 64 64" fill="none">
+              <line x1="8" y1="14" x2="56" y2="14" stroke="#f59e0b" stroke-width="3" stroke-linecap="round"/>
+              <line x1="18" y1="14" x2="18" y2="26" stroke="#94a3b8" stroke-width="2"/>
+              <line x1="46" y1="14" x2="46" y2="26" stroke="#94a3b8" stroke-width="2"/>
+              <rect x="12" y="26" width="12" height="14" rx="2" stroke="#f59e0b" stroke-width="1.8" fill="rgba(245,158,11,0.12)"/>
+              <rect x="40" y="26" width="12" height="14" rx="2" stroke="#f59e0b" stroke-width="1.8" fill="rgba(245,158,11,0.12)"/>
+              <path class="anim-spark" d="M35 20L26 35H33L29 48L40 31H33L35 20Z" fill="#f59e0b"/>
+              <line x1="18" y1="40" x2="18" y2="54" stroke="#64748b" stroke-width="2" stroke-dasharray="3 3"/>
+              <line x1="46" y1="40" x2="46" y2="54" stroke="#64748b" stroke-width="2" stroke-dasharray="3 3"/>
+            </svg>
+          </div>
+          <div class="card-info">
+            <h2 class="card-title">ELECTRICAL</h2>
+            <p class="card-desc" data-i18n="descElec">
+              Simulator panel distribusi daya utama, pemantauan tegangan 3-fasa, frekuensi jaringan, status circuit breaker, dan beban switchgear fasilitas.
+            </p>
+          </div>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblVolt">Tegangan</span>
+            <span class="tele-value accent" id="tele-elec-v">400.2 V</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblFreq">Frekuensi</span>
+            <span class="tele-value" id="tele-elec-hz">50.00 Hz</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblLoad">Beban</span>
+            <span class="tele-value" id="tele-elec-load">68.4 %</span>
+          </div>
+        </div>
+
+        <div class="card-footer">
+          <span class="file-pill" title="ELECTRICAL.html">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+            ELECTRICAL.html
+          </span>
+          <div class="card-actions">
+            <button type="button" class="btn-detail" onclick="openModal('sys-01')" data-i18n="btnDetail">Detail</button>
+            <a href="ELECTRICAL.html" target="_blank" rel="noopener" class="btn-icon" title="Open in new tab" aria-label="Open ELECTRICAL in new tab">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+            <a href="ELECTRICAL.html" class="btn-primary">
+              <span data-i18n="btnLaunch">Buka Simulator</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </div>
+        </div>
+      </article>
+
+      <!-- CARD 02: SOFTENED WATER SUPPLY -->
+      <article class="module-card" id="sys-02" data-category="water" data-theme="soft" data-keywords="softened water supply resin tank hardness regeneration softener air">
+        <div class="card-top-meta">
+          <div class="badge-group">
+            <span class="sys-id-badge">SYS-02</span>
+            <span class="cat-tag" data-i18n="catWater">Pengolahan Air</span>
+          </div>
+          <span class="status-ready"><span class="pulse-dot"></span>READY</span>
+        </div>
+
+        <div class="card-body-row">
+          <div class="schematic-box" aria-hidden="true">
+            <!-- Animated Dual Resin Softener Tanks SVG -->
+            <svg width="62" height="62" viewBox="0 0 64 64" fill="none">
+              <path d="M10 14H54" stroke="#06b6d4" stroke-width="2" stroke-linecap="round"/>
+              <!-- Tank A -->
+              <rect x="13" y="20" width="16" height="32" rx="7" stroke="#06b6d4" stroke-width="1.8" fill="rgba(6,182,212,0.1)"/>
+              <rect class="anim-wave" x="15" y="34" width="12" height="16" rx="4" fill="rgba(6,182,212,0.45)"/>
+              <!-- Tank B -->
+              <rect x="35" y="20" width="16" height="32" rx="7" stroke="#64748b" stroke-width="1.8" fill="rgba(148,163,184,0.08)"/>
+              <rect x="37" y="38" width="12" height="12" rx="4" fill="rgba(6,182,212,0.22)"/>
+              <line x1="21" y1="14" x2="21" y2="20" stroke="#06b6d4" stroke-width="2"/>
+              <line x1="43" y1="14" x2="43" y2="20" stroke="#64748b" stroke-width="2"/>
+            </svg>
+          </div>
+          <div class="card-info">
+            <h2 class="card-title">SOFTENED WATER SUPPLY</h2>
+            <p class="card-desc" data-i18n="descSoft">
+              Kontrol sistem pelunakan air (water softener) duplex resin, pemantauan kesadahan (hardness), debit suplai, dan siklus regenerasi brine.
+            </p>
+          </div>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblHard">Kesadahan</span>
+            <span class="tele-value accent" id="tele-soft-hard">0.4 ppm</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblFlow">Debit</span>
+            <span class="tele-value" id="tele-soft-flow">12.4 m³/h</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblTank">Tangki A</span>
+            <span class="tele-value" id="tele-soft-tank">SERVICE</span>
+          </div>
+        </div>
+
+        <div class="card-footer">
+          <span class="file-pill" title="SOFTENED WATER SUPPLY.html">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+            SOFTENED WATER SUPPLY.html
+          </span>
+          <div class="card-actions">
+            <button type="button" class="btn-detail" onclick="openModal('sys-02')" data-i18n="btnDetail">Detail</button>
+            <a href="SOFTENED%20WATER%20SUPPLY.html" target="_blank" rel="noopener" class="btn-icon" title="Open in new tab" aria-label="Open SOFTENED WATER SUPPLY in new tab">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+            <a href="SOFTENED%20WATER%20SUPPLY.html" class="btn-primary">
+              <span data-i18n="btnLaunch">Buka Simulator</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </div>
+        </div>
+      </article>
+
+      <!-- CARD 03: RO MODULE -->
+      <article class="module-card" id="sys-03" data-category="water" data-theme="ro" data-keywords="ro module reverse osmosis membrane permeate conductivity recovery water">
+        <div class="card-top-meta">
+          <div class="badge-group">
+            <span class="sys-id-badge">SYS-03</span>
+            <span class="cat-tag" data-i18n="catWater">Pengolahan Air</span>
+          </div>
+          <span class="status-ready"><span class="pulse-dot"></span>READY</span>
+        </div>
+
+        <div class="card-body-row">
+          <div class="schematic-box" aria-hidden="true">
+            <!-- Animated RO Membrane Vessel SVG -->
+            <svg width="62" height="62" viewBox="0 0 64 64" fill="none">
+              <rect x="8" y="20" width="48" height="24" rx="10" stroke="#3b82f6" stroke-width="2" fill="rgba(59,130,246,0.12)"/>
+              <line x1="18" y1="20" x2="18" y2="44" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="3 2"/>
+              <line x1="46" y1="20" x2="46" y2="44" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="3 2"/>
+              <path class="flow-dash" stroke="#60a5fa" d="M12 32H52" />
+              <path d="M2 32H8M56 26H62M56 38H62" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="card-info">
+            <h2 class="card-title">RO MODULE</h2>
+            <p class="card-desc" data-i18n="descRO">
+              Simulator skid Reverse Osmosis (RO) bertekanan tinggi untuk filtrasi membran, monitoring konduktivitas permeat, laju recovery, dan pompa HP.
+            </p>
+          </div>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblPerm">Permeat</span>
+            <span class="tele-value accent" id="tele-ro-perm">8.2 m³/h</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblCond">Kondukt.</span>
+            <span class="tele-value" id="tele-ro-cond">14.5 µS/cm</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblRec">Recovery</span>
+            <span class="tele-value" id="tele-ro-rec">75.0 %</span>
+          </div>
+        </div>
+
+        <div class="card-footer">
+          <span class="file-pill" title="RO MODULE.html">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+            RO MODULE.html
+          </span>
+          <div class="card-actions">
+            <button type="button" class="btn-detail" onclick="openModal('sys-03')" data-i18n="btnDetail">Detail</button>
+            <a href="RO%20MODULE.html" target="_blank" rel="noopener" class="btn-icon" title="Open in new tab" aria-label="Open RO MODULE in new tab">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+            <a href="RO%20MODULE.html" class="btn-primary">
+              <span data-i18n="btnLaunch">Buka Simulator</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </div>
+        </div>
+      </article>
+
+      <!-- CARD 04: PRESSURE DEGASSING SYSTEM -->
+      <article class="module-card" id="sys-04" data-category="hydronic" data-theme="degas" data-keywords="pressure degassing system vacuum expansion tank hydronic pump tekanan">
+        <div class="card-top-meta">
+          <div class="badge-group">
+            <span class="sys-id-badge">SYS-04</span>
+            <span class="cat-tag" data-i18n="catHydronic">Hidronik &amp; Tekanan</span>
+          </div>
+          <span class="status-ready"><span class="pulse-dot"></span>READY</span>
+        </div>
+
+        <div class="card-body-row">
+          <div class="schematic-box" aria-hidden="true">
+            <!-- Animated Pressurized Degassing Tank & Gauge SVG -->
+            <svg width="62" height="62" viewBox="0 0 64 64" fill="none">
+              <rect x="12" y="16" width="24" height="38" rx="11" stroke="#10b981" stroke-width="2" fill="rgba(16,185,129,0.1)"/>
+              <circle cx="20" cy="40" r="2" fill="#34d399" class="anim-wave"/>
+              <circle cx="27" cy="32" r="1.8" fill="#34d399" class="anim-wave"/>
+              <circle cx="23" cy="24" r="1.5" fill="#6ee7b7"/>
+              <!-- Pressure Gauge -->
+              <circle cx="48" cy="26" r="10" stroke="#10b981" stroke-width="1.8" fill="#070b14"/>
+              <line class="anim-needle" x1="48" y1="26" x2="48" y2="19" stroke="#34d399" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="48" cy="26" r="2" fill="#10b981"/>
+              <path d="M36 26H38" stroke="#94a3b8" stroke-width="2"/>
+            </svg>
+          </div>
+          <div class="card-info">
+            <h2 class="card-title">PRESSURE DEGASSING SYSTEM</h2>
+            <p class="card-desc" data-i18n="descDegas">
+              Simulator sistem pemeliharaan tekanan (pressurization) dan degassing vakum untuk menghilangkan gas terlarut pada loop pipa hidronik.
+            </p>
+          </div>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblSysPress">Tekanan</span>
+            <span class="tele-value accent" id="tele-degas-bar">4.20 bar</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblVac">Vakum</span>
+            <span class="tele-value" id="tele-degas-vac">-0.80 bar</span>
+          </div>
+          <div class="tele-item">
+            <span class="tele-label" data-i18n="lblPump">Pompa 1</span>
+            <span class="tele-value" id="tele-degas-pump">AUTO</span>
+          </div>
+        </div>
+
+        <div class="card-footer">
+          <span class="file-pill" title="PRESSURE DEGASSING SYSTEM.html">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+            PRESSURE DEGASSING SYSTEM.html
+          </span>
+          <div class="card-actions">
+            <button type="button" class="btn-detail" onclick="openModal('sys-04')" data-i18n="btnDetail">Detail</button>
+            <a href="PRESSURE%20DEGASSING%20SYSTEM.html" target="_blank" rel="noopener" class="btn-icon" title="Open in new tab" aria-label="Open PRESSURE DEGASSING SYSTEM in new tab">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+            <a href="PRESSURE%20DEGASSING%20SYSTEM.html" class="btn-primary">
+              <span data-i18n="btnLaunch">Buka Simulator</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </a>
+          </div>
+        </div>
+      </article>
+
+      <!-- Empty Search State -->
+      <div class="empty-state" id="emptyState">
+        <p data-i18n="emptyMsg">Tidak ada modul simulator yang cocok dengan pencarian Anda.</p>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- ========================================================================
+       DETAIL MODAL
+       ======================================================================== -->
+  <div class="modal-backdrop" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" onclick="handleBackdropClick(event)">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <span class="sys-id-badge" id="modalSysId">SYS-01</span>
+          <h3 id="modalTitle" style="font-size: 1.05rem; font-weight: 700;">ELECTRICAL</h3>
+        </div>
+        <button type="button" class="modal-close" onclick="closeModal()" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <p class="modal-desc" id="modalDesc"></p>
+
+        <div>
+          <div class="modal-section-title" data-i18n="modalCompTitle">KOMPONEN &amp; PARAMETER UTAMA</div>
+          <ul class="component-list" id="modalComponents"></ul>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="file-pill" id="modalFilePill">ELECTRICAL.html</span>
+        <div class="card-actions">
+          <a href="#" id="modalNewTab" target="_blank" rel="noopener" class="btn-detail" data-i18n="btnNewTab">Tab Baru</a>
+          <a href="#" id="modalLaunch" class="btn-primary" style="--card-accent: #3b82f6; --card-glow: rgba(59,130,246,0.25);">
+            <span data-i18n="btnLaunch">Buka Simulator</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       5. SCADA BOTTOM STATUS BAR & KEYBOARD SHORTCUTS
+       ======================================================================== -->
+  <footer class="scada-footer">
+    <div class="scada-footer-inner">
+      <div class="shortcut-bar">
+        <span><span class="kbd">1</span>–<span class="kbd">4</span> <span data-i18n="kbdQuick">Pratinjau Modul</span></span>
+        <span><span class="kbd">ESC</span> <span data-i18n="kbdClose">Tutup Modal</span></span>
+      </div>
+      <div>
+        SCADA / HMI MASTER LAUNCHER • READY FOR GITHUB PAGES
+      </div>
+    </div>
+  </footer>
+
+  <!-- ========================================================================
+       PORTAL LOGIC (CLOCK, I18N, TELEMETRY, FILTER, MODAL, SHORTCUTS)
+       ======================================================================== -->
+  <script>
+    // State
+    let currentLang = 'id';
+    let currentFilter = 'all';
+    let telemetryRunning = true;
+    let telemetryInterval = null;
+
+    // Translations dictionary (ID / EN)
+    const i18n = {
+      id: {
+        subtitle: "Kontrol Proses Industri & Fasilitas Interaktif",
+        topoTitle: "TOPOLOGI SISTEM & ALUR PROSES",
+        topoHint: "Arahkan kursor untuk sorot modul • Klik node untuk fokus ke kartu simulator",
+        filterAll: "Semua Sistem",
+        filterElec: "Elektrikal",
+        filterWater: "Pengolahan Air",
+        filterHydronic: "Hidronik / Tekanan",
+        searchPlaceholder: "Cari modul atau kata kunci...",
+        teleLive: "LIVE TELEMETRI: ON",
+        telePaused: "LIVE TELEMETRI: PAUSE",
+        catElec: "Distribusi Listrik",
+        catWater: "Pengolahan Air",
+        catHydronic: "Hidronik & Tekanan",
+        descElec: "Simulator panel distribusi daya utama, pemantauan tegangan 3-fasa, frekuensi jaringan, status circuit breaker, dan beban switchgear fasilitas.",
+        descSoft: "Kontrol sistem pelunakan air (water softener) duplex resin, pemantauan kesadahan (hardness), debit suplai, dan siklus regenerasi brine.",
+        descRO: "Simulator skid Reverse Osmosis (RO) bertekanan tinggi untuk filtrasi membran, monitoring konduktivitas permeat, laju recovery, dan pompa HP.",
+        descDegas: "Simulator sistem pemeliharaan tekanan (pressurization) dan degassing vakum untuk menghilangkan gas terlarut pada loop pipa hidronik.",
+        lblVolt: "Tegangan",
+        lblFreq: "Frekuensi",
+        lblLoad: "Beban",
+        lblHard: "Kesadahan",
+        lblFlow: "Debit",
+        lblTank: "Tangki A",
+        lblPerm: "Permeat",
+        lblCond: "Kondukt.",
+        lblRec: "Recovery",
+        lblSysPress: "Tekanan",
+        lblVac: "Vakum",
+        lblPump: "Pompa 1",
+        btnDetail: "Detail",
+        btnLaunch: "Buka Simulator",
+        btnNewTab: "Tab Baru",
+        emptyMsg: "Tidak ada modul simulator yang cocok dengan pencarian Anda.",
+        modalCompTitle: "KOMPONEN & PARAMETER UTAMA",
+        kbdQuick: "Pratinjau Modul",
+        kbdClose: "Tutup Modal"
+      },
+      en: {
+        subtitle: "Interactive Industrial Process & Facility Control",
+        topoTitle: "SYSTEM TOPOLOGY & PROCESS FLOW",
+        topoHint: "Hover node to highlight module • Click node to focus simulator card",
+        filterAll: "All Systems",
+        filterElec: "Electrical",
+        filterWater: "Water Treatment",
+        filterHydronic: "Hydronic / Pressure",
+        searchPlaceholder: "Search modules or keywords...",
+        teleLive: "LIVE TELEMETRY: ON",
+        telePaused: "LIVE TELEMETRY: PAUSED",
+        catElec: "Power Distribution",
+        catWater: "Water Treatment",
+        catHydronic: "Hydronic & Pressure",
+        descElec: "Main power distribution switchgear simulator featuring 3-phase voltage monitoring, grid frequency, circuit breaker status, and facility load.",
+        descSoft: "Duplex resin water softening system control with real-time hardness monitoring, supply flow rate, and automated brine regeneration cycles.",
+        descRO: "High-pressure Reverse Osmosis (RO) skid simulator for membrane filtration, permeate conductivity tracking, recovery rate, and HP pump control.",
+        descDegas: "Hydronic pressurization and vacuum degassing system simulator designed to maintain loop pressure and remove dissolved gases.",
+        lblVolt: "Voltage",
+        lblFreq: "Frequency",
+        lblLoad: "Load",
+        lblHard: "Hardness",
+        lblFlow: "Flow Rate",
+        lblTank: "Tank A",
+        lblPerm: "Permeate",
+        lblCond: "Cond.",
+        lblRec: "Recovery",
+        lblSysPress: "System",
+        lblVac: "Vacuum",
+        lblPump: "Pump 1",
+        btnDetail: "Details",
+        btnLaunch: "Launch Simulator",
+        btnNewTab: "New Tab",
+        emptyMsg: "No simulator modules match your current filter or search.",
+        modalCompTitle: "KEY COMPONENTS & PARAMETERS",
+        kbdQuick: "Preview Module",
+        kbdClose: "Close Modal"
+      }
+    };
+
+    // Detailed Module Metadata for Modal
+    const modulesData = {
+      'sys-01': {
+        id: 'SYS-01',
+        title: 'ELECTRICAL',
+        href: 'ELECTRICAL.html',
+        file: 'ELECTRICAL.html',
+        accent: '#f59e0b',
+        glow: 'rgba(245, 158, 11, 0.25)',
+        desc: {
+          id: "Modul simulasi sistem kelistrikan fasilitas yang mensimulasikan suplai daya 400V 3-fasa ke seluruh subsistem pengolahan air dan hidronik. Dilengkapi kontrol breaker, proteksi beban lebih, dan pembacaan power meter.",
+          en: "Facility electrical distribution simulator supplying 400V 3-phase power across all water treatment and hydronic subsystems. Includes breaker control, overload protection, and power meter telemetry."
+        },
+        components: {
+          id: ["Main Incomer & Busbar 400V", "Circuit Breaker (ACB / MCCB)", "Digital Power Meter (V, A, Hz)", "Load Shedding & Interlock"],
+          en: ["Main Incomer & 400V Busbar", "Circuit Breakers (ACB / MCCB)", "Digital Power Meter (V, A, Hz)", "Load Shedding & Interlock"]
+        }
+      },
+      'sys-02': {
+        id: 'SYS-02',
+        title: 'SOFTENED WATER SUPPLY',
+        href: 'SOFTENED%20WATER%20SUPPLY.html',
+        file: 'SOFTENED WATER SUPPLY.html',
+        accent: '#06b6d4',
+        glow: 'rgba(6, 182, 212, 0.25)',
+        desc: {
+          id: "Modul pre-treatment air baku menggunakan tangki resin penukar ion (duplex) untuk menurunkan kesadahan air sebelum masuk ke unit RO. Mendukung mode Service, Standby, dan Regenerasi.",
+          en: "Raw water pre-treatment module utilizing duplex ion-exchange resin vessels to remove hardness prior to the RO unit. Supports Service, Standby, and Brine Regeneration modes."
+        },
+        components: {
+          id: ["Duplex Resin Vessel (A & B)", "Brine Tank & Injector Valve", "Hardness Sensor & Flowmeter", "Auto Regeneration Sequence"],
+          en: ["Duplex Resin Vessels (A & B)", "Brine Tank & Injector Valve", "Hardness Sensor & Flowmeter", "Auto Regeneration Sequence"]
+        }
+      },
+      'sys-03': {
+        id: 'SYS-03',
+        title: 'RO MODULE',
+        href: 'RO%20MODULE.html',
+        file: 'RO MODULE.html',
+        accent: '#3b82f6',
+        glow: 'rgba(59, 130, 246, 0.25)',
+        desc: {
+          id: "Modul filtrasi membran Reverse Osmosis bertekanan tinggi untuk menghasilkan air permeat dengan konduktivitas rendah. Memantau tekanan diferensial, rasio recovery, dan status pompa bertekanan tinggi.",
+          en: "High-pressure Reverse Osmosis membrane filtration module producing low-conductivity permeate water. Monitors differential pressure, recovery ratio, and HP pump status."
+        },
+        components: {
+          id: ["High-Pressure Feed Pump", "RO Membrane Pressure Vessels", "Permeate Conductivity Meter", "Concentrate Control & Flushing"],
+          en: ["High-Pressure Feed Pump", "RO Membrane Pressure Vessels", "Permeate Conductivity Meter", "Concentrate Control & Flushing"]
+        }
+      },
+      'sys-04': {
+        id: 'SYS-04',
+        title: 'PRESSURE DEGASSING SYSTEM',
+        href: 'PRESSURE%20DEGASSING%20SYSTEM.html',
+        file: 'PRESSURE DEGASSING SYSTEM.html',
+        accent: '#10b981',
+        glow: 'rgba(16, 185, 129, 0.25)',
+        desc: {
+          id: "Modul kontrol tekanan sistem pipa tertutup dan degassing vakum untuk mengevakuasi mikro-gelembung udara serta gas terlarut guna mencegah korosi dan kavitasi pompa.",
+          en: "Closed-loop hydronic pressurization and vacuum degassing module engineered to evacuate micro-bubbles and dissolved gases, preventing corrosion and pump cavitation."
+        },
+        components: {
+          id: ["Vacuum Degassing Vessel", "Pressurization Booster Pumps", "Pressure & Vacuum Transmitters", "Auto Makeup & Spill Valve"],
+          en: ["Vacuum Degassing Vessel", "Pressurization Booster Pumps", "Pressure & Vacuum Transmitters", "Auto Makeup & Spill Valve"]
+        }
+      }
+    };
+
+    /* ========================================================================
+       1. REAL-TIME DIGITAL CLOCK
+       ======================================================================== */
+    function updateClock() {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString('en-GB', { hour12: false });
+      const locale = currentLang === 'id' ? 'id-ID' : 'en-GB';
+      const dateStr = now.toLocaleDateString(locale, {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+      });
+      document.getElementById('hmiClock').textContent = timeStr;
+      document.getElementById('hmiDate').textContent = dateStr;
+    }
+
+    /* ========================================================================
+       2. LANGUAGE SWITCHER (ID / EN)
+       ======================================================================== */
+    function setLanguage(lang) {
+      currentLang = lang;
+      document.documentElement.lang = lang;
+      document.getElementById('btnLangID').classList.toggle('active', lang === 'id');
+      document.getElementById('btnLangEN').classList.toggle('active', lang === 'en');
+
+      const dict = i18n[lang];
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (dict[key]) el.textContent = dict[key];
+      });
+
+      document.getElementById('searchInput').placeholder = dict.searchPlaceholder;
+      updateTelemetryButtonText();
+      updateClock();
+    }
+
+    /* ========================================================================
+       3. LIVE SIMULATED TELEMETRY GENERATOR
+       ======================================================================== */
+    function jitter(base, range, decimals = 1) {
+      const val = base + (Math.random() * 2 - 1) * range;
+      return val.toFixed(decimals);
+    }
+
+    function updateTelemetry() {
+      if (!telemetryRunning) return;
+      try {
+        // Electrical
+        document.getElementById('tele-elec-v').textContent = `${jitter(400.2, 1.4, 1)} V`;
+        document.getElementById('tele-elec-hz').textContent = `${jitter(50.00, 0.04, 2)} Hz`;
+        document.getElementById('tele-elec-load').textContent = `${jitter(68.4, 1.8, 1)} %`;
+
+        // Softened Water
+        document.getElementById('tele-soft-hard').textContent = `${jitter(0.4, 0.1, 1)} ppm`;
+        document.getElementById('tele-soft-flow').textContent = `${jitter(12.4, 0.5, 1)} m³/h`;
+
+        // RO Module
+        document.getElementById('tele-ro-perm').textContent = `${jitter(8.2, 0.25, 1)} m³/h`;
+        document.getElementById('tele-ro-cond').textContent = `${jitter(14.5, 0.6, 1)} µS/cm`;
+        document.getElementById('tele-ro-rec').textContent = `${jitter(75.0, 0.4, 1)} %`;
+
+        // Pressure Degassing
+        document.getElementById('tele-degas-bar').textContent = `${jitter(4.20, 0.06, 2)} bar`;
+        document.getElementById('tele-degas-vac').textContent = `${jitter(-0.80, 0.03, 2)} bar`;
+      } catch (err) {
+        console.error('Telemetry update error:', err);
+      }
+    }
+
+    function updateTelemetryButtonText() {
+      const label = document.getElementById('teleBtnLabel');
+      const btn = document.getElementById('telemetryToggleBtn');
+      const dot = document.getElementById('teleDot');
+      if (telemetryRunning) {
+        label.textContent = i18n[currentLang].teleLive;
+        btn.classList.remove('paused');
+        dot.style.background = '#10b981';
+        dot.style.animationPlayState = 'running';
+      } else {
+        label.textContent = i18n[currentLang].telePaused;
+        btn.classList.add('paused');
+        dot.style.background = '#f59e0b';
+        dot.style.animationPlayState = 'paused';
+      }
+    }
+
+    function toggleTelemetry() {
+      telemetryRunning = !telemetryRunning;
+      updateTelemetryButtonText();
+      if (telemetryRunning) updateTelemetry();
+    }
+
+    /* ========================================================================
+       4. TOPOLOGY INTERACTION & FILTERING
+       ======================================================================== */
+    function highlightCard(cardId, isHighlighted) {
+      const card = document.getElementById(cardId);
+      if (card) {
+        card.classList.toggle('highlighted', isHighlighted);
+      }
+    }
+
+    function focusModuleCard(cardId) {
+      // Ensure card is visible even if filtered
+      const card = document.getElementById(cardId);
+      if (!card) return;
+      if (card.classList.contains('hidden-card')) {
+        const allBtn = document.querySelector('.filter-pill[data-filter="all"]');
+        document.getElementById('searchInput').value = '';
+        setFilter('all', allBtn);
+      }
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('highlighted');
+      setTimeout(() => card.classList.remove('highlighted'), 1400);
+    }
+
+    function setFilter(category, btnEl) {
+      currentFilter = category;
+      document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+      applyFilters();
+    }
+
+    function applyFilters() {
+      const query = document.getElementById('searchInput').value.trim().toLowerCase();
+      const cards = document.querySelectorAll('.module-card');
+      let visibleCount = 0;
+
+      cards.forEach(card => {
+        const cat = card.getAttribute('data-category');
+        const keywords = (card.getAttribute('data-keywords') + ' ' + card.textContent).toLowerCase();
+        const matchesCat = (currentFilter === 'all' || cat === currentFilter);
+        const matchesSearch = (!query || keywords.includes(query));
+
+        if (matchesCat && matchesSearch) {
+          card.classList.remove('hidden-card');
+          visibleCount++;
+        } else {
+          card.classList.add('hidden-card');
+        }
+      });
+
+      document.getElementById('emptyState').style.display = visibleCount === 0 ? 'block' : 'none';
+    }
+
+    /* ========================================================================
+       5. DETAIL MODAL
+       ======================================================================== */
+    function openModal(sysKey) {
+      const data = modulesData[sysKey];
+      if (!data) return;
+
+      const idBadge = document.getElementById('modalSysId');
+      idBadge.textContent = data.id;
+      idBadge.style.borderColor = data.accent;
+      idBadge.style.color = data.accent;
+
+      document.getElementById('modalTitle').textContent = data.title;
+      document.getElementById('modalDesc').textContent = data.desc[currentLang];
+      document.getElementById('modalFilePill').textContent = data.file;
+
+      const compList = document.getElementById('modalComponents');
+      compList.innerHTML = '';
+      data.components[currentLang].forEach(item => {
+        const li = document.createElement('li');
+        li.innerHTML = `<span class="component-dot" style="background:${data.accent}"></span><span>${item}</span>`;
+        compList.appendChild(li);
+      });
+
+      const launchBtn = document.getElementById('modalLaunch');
+      launchBtn.href = data.href;
+      launchBtn.style.setProperty('--card-accent', data.accent);
+      launchBtn.style.setProperty('--card-glow', data.glow);
+
+      document.getElementById('modalNewTab').href = data.href;
+
+      document.getElementById('detailModal').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('detailModal').classList.remove('open');
+    }
+
+    function handleBackdropClick(e) {
+      if (e.target.id === 'detailModal') {
+        closeModal();
+      }
+    }
+
+    /* ========================================================================
+       6. KEYBOARD SHORTCUTS (1-4 & ESC)
+       ======================================================================== */
+    document.addEventListener('keydown', (e) => {
+      const tag = document.activeElement.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.key === 'Escape') {
+        closeModal();
+      } else if (['1', '2', '3', '4'].includes(e.key)) {
+        const keyMap = { '1': 'sys-01', '2': 'sys-02', '3': 'sys-03', '4': 'sys-04' };
+        openModal(keyMap[e.key]);
+      }
+    });
+
+    /* ========================================================================
+       INIT ON LOAD
+       ======================================================================== */
+    window.onload = function () {
+      setLanguage('id');
+      updateClock();
+      setInterval(updateClock, 1000);
+      telemetryInterval = setInterval(updateTelemetry, 2000);
+    };
+  </script>
+</body>
+</html>
