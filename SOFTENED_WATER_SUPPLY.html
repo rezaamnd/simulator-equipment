@@ -1,0 +1,1253 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCADA | DUPLEX SOFTENER — Interactive HMI Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0b1120;
+      color: #e2e8f0;
+      overflow-x: hidden;
+    }
+    .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+    .mcgs-bezel {
+      background: linear-gradient(145deg, #1e293b 0%, #0f172a 60%, #090e1a 100%);
+      border: 2px solid #334155;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.1);
+    }
+    @keyframes flowForward {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes flowReverse {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: 24; }
+    }
+    @keyframes spinImpeller {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes pulseAlarm {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .pipe-flow {
+      stroke-dasharray: 8 8;
+      animation: flowForward 0.85s linear infinite;
+    }
+    .pipe-flow-fast {
+      stroke-dasharray: 10 6;
+      animation: flowForward 0.38s linear infinite;
+    }
+    .pipe-flow-reverse {
+      stroke-dasharray: 7 7;
+      animation: flowReverse 0.75s linear infinite;
+    }
+    .pipe-flow-brine-suction {
+      stroke-dasharray: 5 6;
+      animation: flowForward 0.65s linear infinite;
+    }
+    .pipe-flow-brine-refill {
+      stroke-dasharray: 5 6;
+      animation: flowReverse 0.65s linear infinite;
+    }
+    .pipe-stopped {
+      stroke-dasharray: none;
+      animation: none;
+      opacity: 0.14;
+    }
+    .impeller-spin {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: spinImpeller 0.55s linear infinite;
+    }
+    .alarm-blink { animation: pulseAlarm 1s ease-in-out infinite; }
+    .svg-clickable {
+      cursor: pointer;
+      transition: filter 0.15s ease;
+    }
+    .svg-clickable:hover {
+      filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.85));
+    }
+    .svg-selected {
+      filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.95)) !important;
+    }
+    .nav-tab {
+      background: linear-gradient(180deg, #1e3a8a 0%, #172554 100%);
+      border: 1px solid #3b82f6;
+    }
+    .nav-tab:hover { background: linear-gradient(180deg, #2563eb 0%, #1e40af 100%); }
+    .nav-tab.active {
+      background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
+      border-color: #38bdf8;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col select-none">
+
+  <!-- TOP STICKY HEADER BAR -->
+  <header class="bg-slate-900/95 border-b border-slate-700/80 px-3 py-2.5 shadow-lg sticky top-0 z-30">
+    <div class="max-w-[1720px] mx-auto flex flex-wrap items-center justify-between gap-2">
+      <!-- Left Branding & Live Status -->
+      <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-1.5 bg-slate-800 border border-slate-600 px-2.5 py-1 rounded-lg">
+          <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+          <span class="font-extrabold tracking-wider text-xs text-sky-300">SCADA</span>
+          <span class="text-slate-500 text-xs">|</span>
+          <span class="font-bold text-xs text-cyan-200">DUPLEX SOFTENER</span>
+        </div>
+        <div>
+          <h1 id="hdr-title" class="text-sm sm:text-base font-bold text-white leading-tight">
+            Duplex Parallel Water Softener Simulator
+          </h1>
+          <div class="flex items-center gap-2 text-[11px] text-slate-400">
+            <span id="live-clock" class="font-mono-tech text-slate-300">2026-12-22 21:34:00</span>
+            <span>•</span>
+            <span id="hdr-mode-badge" class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40">A SERVICE / B REGEN</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Presets & 3-Way Language Switcher -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button onclick="applyPreset('PARALLEL')" class="px-2.5 py-1.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/60 text-cyan-100 text-xs font-semibold transition">
+          ⚡ <span id="btn-par-lbl">Parallel (A & B)</span>
+        </button>
+        <button onclick="applyPreset('A_SVC_B_REG')" class="px-2.5 py-1.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-400/60 text-amber-100 text-xs font-semibold transition shadow-[0_0_10px_rgba(245,158,11,0.2)]">
+          🔄 <span id="btn-ab-lbl">A Service / B Regen</span>
+        </button>
+        <button onclick="applyPreset('A_REG_B_SVC')" class="px-2.5 py-1.5 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/60 text-sky-100 text-xs font-semibold transition">
+          🔄 <span id="btn-ba-lbl">A Regen / B Service</span>
+        </button>
+        <button onclick="stopAndReset()" class="px-2.5 py-1.5 rounded-lg bg-slate-700/70 hover:bg-slate-600 border border-slate-500 text-slate-200 text-xs font-semibold transition">
+          ⏹️ <span id="btn-stop-lbl">Stop / Reset</span>
+        </button>
+
+        <div class="flex bg-slate-800 border border-slate-700 rounded-lg p-0.5 text-[11px] font-bold ml-1">
+          <button id="lang-both" onclick="setLang('both')" class="px-2 py-1 rounded-md bg-sky-600 text-white">ID + EN</button>
+          <button id="lang-id" onclick="setLang('id')" class="px-2 py-1 rounded-md text-slate-400 hover:text-white">ID</button>
+          <button id="lang-en" onclick="setLang('en')" class="px-2 py-1 rounded-md text-slate-400 hover:text-white">EN</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN RESPONSIVE WORKSPACE -->
+  <main class="flex-1 max-w-[1720px] w-full mx-auto p-2.5 sm:p-3.5 grid grid-cols-1 xl:grid-cols-12 gap-3.5">
+
+    <!-- LEFT / CENTER: MCGS HMI SCREEN + SVG P&ID (8 cols) -->
+    <section class="xl:col-span-8 flex flex-col gap-2.5">
+      <div class="mcgs-bezel rounded-2xl p-2 sm:p-3 flex flex-col gap-2">
+
+        <!-- INTERACTIVE 5-STAGE SOFTENER CONTROL VALVE BAR -->
+        <div class="bg-slate-900/95 px-2.5 py-2 rounded-xl border border-amber-500/30 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span class="text-amber-300">⚙️ Control Valve:</span>
+            <div class="flex bg-slate-800 border border-slate-700 rounded-lg p-0.5 text-[11px]">
+              <button id="sel-train-A" onclick="selectTargetTrain('A')" class="px-2 py-0.5 rounded-md text-slate-400 hover:text-white font-bold">Train A (CV-01)</button>
+              <button id="sel-train-B" onclick="selectTargetTrain('B')" class="px-2 py-0.5 rounded-md bg-amber-600 text-white font-bold">Train B (CV-02)</button>
+            </div>
+            <button id="btn-autocycle" onclick="toggleAutoCycle()" class="px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold transition">
+              ⏸ Pause Auto
+            </button>
+            <span id="stage-timer-lbl" class="font-mono-tech text-[11px] text-amber-200 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">12s</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1 text-[11px] font-bold">
+            <button id="stg-btn-1" onclick="setTargetStage(1)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-sky-900/50 border border-slate-700 text-slate-300 transition">1. Service</button>
+            <button id="stg-btn-2" onclick="setTargetStage(2)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-900/50 border border-slate-700 text-slate-300 transition">2. Backwash</button>
+            <button id="stg-btn-3" onclick="setTargetStage(3)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-900/50 border border-slate-700 text-slate-300 transition">3. Brine Draw</button>
+            <button id="stg-btn-4" onclick="setTargetStage(4)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-900/50 border border-slate-700 text-slate-300 transition">4. Fast Rinse</button>
+            <button id="stg-btn-5" onclick="setTargetStage(5)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-900/50 border border-slate-700 text-slate-300 transition">5. Brine Refill</button>
+          </div>
+        </div>
+
+        <!-- SVG P&ID CANVAS -->
+        <div class="rounded-xl overflow-hidden border border-slate-700/80 bg-[#0e1726] relative">
+          <svg id="pid-svg" viewBox="0 0 1040 600" class="w-full h-auto block">
+            <defs>
+              <linearGradient id="tankShell" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#334155"/>
+                <stop offset="30%" stop-color="#94a3b8"/>
+                <stop offset="70%" stop-color="#64748b"/>
+                <stop offset="100%" stop-color="#1e293b"/>
+              </linearGradient>
+              <linearGradient id="frpTank" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#1e3a8a"/>
+                <stop offset="32%" stop-color="#3b82f6"/>
+                <stop offset="72%" stop-color="#1d4ed8"/>
+                <stop offset="100%" stop-color="#172554"/>
+              </linearGradient>
+              <linearGradient id="saltTankGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#475569"/>
+                <stop offset="35%" stop-color="#cbd5e1"/>
+                <stop offset="75%" stop-color="#94a3b8"/>
+                <stop offset="100%" stop-color="#334155"/>
+              </linearGradient>
+              <linearGradient id="resinBedGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#f59e0b"/>
+                <stop offset="50%" stop-color="#d97706"/>
+                <stop offset="100%" stop-color="#92400e"/>
+              </linearGradient>
+              <!-- Clip Paths -->
+              <clipPath id="clip-t01"><rect x="24" y="214" width="92" height="162" rx="8"/></clipPath>
+              <clipPath id="clip-bt01"><rect x="652" y="138" width="66" height="96" rx="6"/></clipPath>
+              <clipPath id="clip-bt02"><rect x="652" y="428" width="66" height="96" rx="6"/></clipPath>
+            </defs>
+
+            <!-- Blueprint Grid -->
+            <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.75"/>
+            </pattern>
+            <rect width="1040" height="600" fill="url(#grid)" />
+
+            <!-- Section Divider Labels -->
+            <rect x="360" y="14" width="415" height="270" rx="12" fill="#0f172a" fill-opacity="0.35" stroke="#1e293b" stroke-dasharray="5 5"/>
+            <text x="374" y="32" fill="#64748b" font-size="10" font-weight="800" letter-spacing="1">SET A — UPPER PARALLEL TRAIN (CV-01 / TK-01 / BT-01)</text>
+
+            <rect x="360" y="304" width="415" height="270" rx="12" fill="#0f172a" fill-opacity="0.35" stroke="#1e293b" stroke-dasharray="5 5"/>
+            <text x="374" y="322" fill="#64748b" font-size="10" font-weight="800" letter-spacing="1">SET B — LOWER PARALLEL TRAIN (CV-02 / TK-02 / BT-02)</text>
+
+            <!-- ==================== BASE PIPING LAYER ==================== -->
+            <g stroke="#334155" stroke-width="7.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <!-- T-01 -> P-01 -> Parallel Inlet Split (x=320, y=300) -->
+              <path d="M 118 300 L 320 300" />
+              <!-- Split to Set A Inlet (CV-01) -->
+              <path d="M 320 300 L 320 92 L 456 92" />
+              <!-- Split to Set B Inlet (CV-02) -->
+              <path d="M 320 300 L 320 382 L 456 382" />
+
+              <!-- Set A Outlet (CV-01) -> Combined Outlet Header (x=820) -->
+              <path d="M 524 92 L 820 92 L 820 295" />
+              <!-- Set B Outlet (CV-02) -> Combined Outlet Header (x=820) -->
+              <path d="M 524 382 L 820 382 L 820 295" />
+              <!-- Combined Softened Water Header -> Utility Exit -->
+              <path d="M 820 295 L 1020 295" />
+
+              <!-- Drain A (from CV-01 left-top) -->
+              <path d="M 476 72 L 476 48 L 605 48 L 605 74" stroke-width="5" />
+              <!-- Drain B (from CV-02 left-top) -->
+              <path d="M 476 362 L 476 338 L 605 338 L 605 364" stroke-width="5" />
+
+              <!-- Small-Diameter Brine Line A (BT-01 <-> CV-01) -->
+              <path d="M 685 136 L 685 114 L 524 114" stroke-width="3.5" />
+              <!-- Small-Diameter Brine Line B (BT-02 <-> CV-02) -->
+              <path d="M 685 426 L 685 404 L 524 404" stroke-width="3.5" />
+            </g>
+
+            <!-- ==================== ANIMATED FLOW OVERLAY ==================== -->
+            <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <!-- Main Raw Feed -->
+              <path id="flow-main-in" d="M 118 300 L 320 300" stroke="#38bdf8" stroke-width="4.5" class="pipe-stopped" />
+              <path id="flow-in-A" d="M 320 300 L 320 92 L 456 92" stroke="#38bdf8" stroke-width="4.5" class="pipe-stopped" />
+              <path id="flow-in-B" d="M 320 300 L 320 382 L 456 382" stroke="#38bdf8" stroke-width="4.5" class="pipe-stopped" />
+
+              <!-- Softened Water Outlets -->
+              <path id="flow-out-A" d="M 524 92 L 820 92 L 820 295" stroke="#22d3ee" stroke-width="4.5" class="pipe-stopped" />
+              <path id="flow-out-B" d="M 524 382 L 820 382 L 820 295" stroke="#22d3ee" stroke-width="4.5" class="pipe-stopped" />
+              <path id="flow-out-combined" d="M 820 295 L 1020 295" stroke="#22d3ee" stroke-width="5" class="pipe-stopped" />
+
+              <!-- Drains -->
+              <path id="flow-drain-A" d="M 476 72 L 476 48 L 605 48 L 605 74" stroke="#fb7185" stroke-width="3.5" class="pipe-stopped" />
+              <path id="flow-drain-B" d="M 476 362 L 476 338 L 605 338 L 605 364" stroke="#fb7185" stroke-width="3.5" class="pipe-stopped" />
+
+              <!-- Bidirectional Small Brine Lines (Path drawn from BT -> CV, so Forward = Suction, Reverse = Refill) -->
+              <path id="flow-brine-A" d="M 685 136 L 685 114 L 524 114" stroke="#facc15" stroke-width="2.8" class="pipe-stopped" />
+              <path id="flow-brine-B" d="M 685 426 L 685 404 L 524 404" stroke="#facc15" stroke-width="2.8" class="pipe-stopped" />
+            </g>
+
+            <!-- ==================== 1. MAKE-UP WATER TANK (T-01) ==================== -->
+            <g id="comp-T01" class="svg-clickable" onclick="inspectComp('T01')">
+              <rect x="20" y="210" width="100" height="170" rx="10" fill="url(#tankShell)" stroke="#38bdf8" stroke-width="2"/>
+              <rect id="liq-T01" x="24" y="242" width="92" height="134" fill="#0284c7" fill-opacity="0.72" clip-path="url(#clip-t01)"/>
+              <text x="70" y="198" text-anchor="middle" fill="#bae6fd" font-size="11" font-weight="800">MAKE-UP TANK</text>
+              <text x="70" y="270" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800">T-01</text>
+              <text x="70" y="286" text-anchor="middle" fill="#e0f2fe" font-size="9.5" font-weight="700">Raw / Hard Water</text>
+              <text id="txt-t01-pct" x="70" y="310" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800" class="font-mono-tech">84%</text>
+              <!-- Raw Hardness Badge HT-01 -->
+              <rect x="24" y="390" width="92" height="40" rx="6" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2"/>
+              <text x="70" y="405" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-weight="700">HT-01 Raw Hard</text>
+              <text id="val-HT01" x="70" y="422" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="800" class="font-mono-tech">180 ppm</text>
+            </g>
+
+            <!-- ==================== 2. FEED PUMP (P-01) & PRESSURE GAUGE (PT-01) ==================== -->
+            <g id="comp-P01" class="svg-clickable" onclick="inspectComp('P01')">
+              <circle cx="188" cy="300" r="24" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+              <g id="p01-impeller" transform="translate(188,300)">
+                <circle r="11" fill="#0f172a"/>
+                <path d="M -8 0 L 8 0 M 0 -8 L 0 8" stroke="#38bdf8" stroke-width="2.2"/>
+              </g>
+              <circle id="ind-P01" cx="212" cy="278" r="6" fill="#22c55e" stroke="#0f172a" stroke-width="1.5"/>
+              <text x="188" y="264" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="800">P-01 Feed</text>
+              <text id="lbl-p01-state" x="188" y="340" text-anchor="middle" fill="#4ade80" font-size="9.5" font-weight="800">RUNNING</text>
+            </g>
+
+            <g id="comp-PT01" class="svg-clickable" onclick="inspectComp('PT01')">
+              <line x1="266" y1="274" x2="266" y2="300" stroke="#94a3b8" stroke-width="2.5"/>
+              <circle cx="266" cy="258" r="15" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+              <line id="needle-PT01" x1="266" y1="258" x2="275" y2="250" stroke="#dc2626" stroke-width="2"/>
+              <text x="266" y="236" text-anchor="middle" fill="#cbd5e1" font-size="10" font-weight="700">PT-01</text>
+              <text id="val-PT01" x="266" y="324" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800" class="font-mono-tech">3.2 Bar</text>
+            </g>
+
+            <!-- ==================== 3. SET A (UPPER TRAIN) ==================== -->
+            <!-- Control Valve CV-01 -->
+            <g id="comp-CV01" class="svg-clickable" onclick="inspectComp('CV01')">
+              <rect x="456" y="72" width="68" height="48" rx="7" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+              <text x="490" y="90" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="800">CV-01</text>
+              <text id="badge-cv01-stg" x="490" y="106" text-anchor="middle" fill="#4ade80" font-size="8.5" font-weight="800">SERVICE</text>
+              <circle id="ind-CV01" cx="465" cy="81" r="4.5" fill="#22c55e"/>
+              <!-- Venturi Indicator -->
+              <rect id="venturi-A" x="506" y="107" width="14" height="10" rx="2" fill="#334155" stroke="#facc15" stroke-width="1"/>
+            </g>
+
+            <!-- Drain A Label -->
+            <g id="comp-DRAIN_A" class="svg-clickable" onclick="inspectComp('DRAIN')">
+              <polygon points="597,74 613,74 605,84" fill="#fb7185" fill-opacity="0.65"/>
+              <text x="605" y="42" text-anchor="middle" fill="#fda4af" font-size="9" font-weight="800">DRAIN A</text>
+            </g>
+
+            <!-- Ion Exchange Resin Tank A (TK-01) -->
+            <g id="comp-TK01" class="svg-clickable" onclick="inspectComp('TK01')">
+              <!-- FRP Vessel -->
+              <rect x="444" y="120" width="92" height="148" rx="28" fill="url(#frpTank)" stroke="#60a5fa" stroke-width="2"/>
+              <!-- Cutaway Window -->
+              <rect x="456" y="138" width="68" height="114" rx="14" fill="#0f172a" stroke="#1e40af" stroke-width="1.2"/>
+              <!-- Resin Media Bed -->
+              <rect id="resin-bed-A" x="458" y="176" width="64" height="74" rx="8" fill="url(#resinBedGrad)" fill-opacity="0.88"/>
+              <!-- Central Riser Tube & Bottom Strainer -->
+              <rect x="487" y="122" width="6" height="122" fill="#cbd5e1"/>
+              <rect x="480" y="242" width="20" height="8" rx="3" fill="#94a3b8"/>
+              <!-- Internal Flow Arrows (Downflow / Upflow) -->
+              <path id="int-flow-A-L" d="M 472 146 L 472 238" stroke="#38bdf8" stroke-width="3" class="pipe-flow"/>
+              <path id="int-flow-A-R" d="M 508 146 L 508 238" stroke="#38bdf8" stroke-width="3" class="pipe-flow"/>
+              <!-- Tank Label & Capacity Bar -->
+              <text x="410" y="152" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="800">TK-01</text>
+              <text x="410" y="165" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-weight="700">Resin A</text>
+              <rect x="378" y="176" width="60" height="10" rx="5" fill="#1e293b" stroke="#475569"/>
+              <rect id="bar-cap-A" x="378" y="176" width="47" height="10" rx="5" fill="#22c55e"/>
+              <text id="txt-cap-A" x="408" y="200" text-anchor="middle" fill="#4ade80" font-size="10.5" font-weight="800" class="font-mono-tech">78%</text>
+              <text id="txt-flow-A" x="408" y="216" text-anchor="middle" fill="#22d3ee" font-size="9.5" font-weight="700" class="font-mono-tech">12.5 m³/h</text>
+            </g>
+
+            <!-- Small Brine Line A Click Target & Label -->
+            <g id="comp-BRINE_A" class="svg-clickable" onclick="inspectComp('BRINE_LINE')">
+              <rect x="546" y="100" width="114" height="22" rx="4" fill="#0f172a" fill-opacity="0.8" stroke="#facc15" stroke-opacity="0.45"/>
+              <text id="lbl-brine-A" x="603" y="114" text-anchor="middle" fill="#fde047" font-size="8.5" font-weight="800">Selang Garam A (Idle)</text>
+            </g>
+
+            <!-- Salt / Brine Tank A (BT-01) -->
+            <g id="comp-BT01" class="svg-clickable" onclick="inspectComp('BT01')">
+              <rect x="648" y="134" width="74" height="104" rx="8" fill="url(#saltTankGrad)" stroke="#facc15" stroke-width="1.8"/>
+              <!-- Brine Water Level -->
+              <rect id="liq-BT01" x="652" y="156" width="66" height="78" fill="#eab308" fill-opacity="0.55" clip-path="url(#clip-bt01)"/>
+              <!-- Salt Crystals Bottom Layer -->
+              <rect x="652" y="212" width="66" height="22" fill="#f8fafc" fill-opacity="0.78" clip-path="url(#clip-bt01)"/>
+              <!-- Float Valve -->
+              <circle id="float-BT01" cx="685" cy="158" r="5" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+              <text x="685" y="180" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="800">BT-01</text>
+              <text x="685" y="193" text-anchor="middle" fill="#fef9c3" font-size="8.5" font-weight="700">Salt Tank A</text>
+              <text id="txt-bt01-pct" x="685" y="226" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="800" class="font-mono-tech">85%</text>
+            </g>
+
+            <!-- Outlet Isolation Status Badge A -->
+            <g id="iso-badge-A">
+              <rect x="742" y="79" width="54" height="24" rx="5" fill="#064e3b" stroke="#22c55e"/>
+              <text id="iso-txt-A" x="769" y="94" text-anchor="middle" fill="#4ade80" font-size="8.5" font-weight="800">OPEN</text>
+            </g>
+
+            <!-- ==================== 4. SET B (LOWER TRAIN) ==================== -->
+            <!-- Control Valve CV-02 -->
+            <g id="comp-CV02" class="svg-clickable" onclick="inspectComp('CV02')">
+              <rect x="456" y="362" width="68" height="48" rx="7" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/>
+              <text x="490" y="380" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="800">CV-02</text>
+              <text id="badge-cv02-stg" x="490" y="396" text-anchor="middle" fill="#facc15" font-size="8.5" font-weight="800">BRINE DRAW</text>
+              <circle id="ind-CV02" cx="465" cy="371" r="4.5" fill="#facc15"/>
+              <!-- Venturi Indicator -->
+              <rect id="venturi-B" x="506" y="397" width="14" height="10" rx="2" fill="#facc15" stroke="#fef08a" stroke-width="1"/>
+            </g>
+
+            <!-- Drain B Label -->
+            <g id="comp-DRAIN_B" class="svg-clickable" onclick="inspectComp('DRAIN')">
+              <polygon points="597,364 613,364 605,374" fill="#fb7185" fill-opacity="0.85"/>
+              <text x="605" y="332" text-anchor="middle" fill="#fda4af" font-size="9" font-weight="800">DRAIN B</text>
+            </g>
+
+            <!-- Ion Exchange Resin Tank B (TK-02) -->
+            <g id="comp-TK02" class="svg-clickable" onclick="inspectComp('TK02')">
+              <rect x="444" y="410" width="92" height="148" rx="28" fill="url(#frpTank)" stroke="#60a5fa" stroke-width="2"/>
+              <rect x="456" y="428" width="68" height="114" rx="14" fill="#0f172a" stroke="#1e40af" stroke-width="1.2"/>
+              <rect id="resin-bed-B" x="458" y="466" width="64" height="74" rx="8" fill="url(#resinBedGrad)" fill-opacity="0.88"/>
+              <rect x="487" y="412" width="6" height="122" fill="#cbd5e1"/>
+              <rect x="480" y="532" width="20" height="8" rx="3" fill="#94a3b8"/>
+              <path id="int-flow-B-L" d="M 472 436 L 472 528" stroke="#facc15" stroke-width="3" class="pipe-flow"/>
+              <path id="int-flow-B-R" d="M 508 436 L 508 528" stroke="#facc15" stroke-width="3" class="pipe-flow"/>
+              <text x="410" y="442" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="800">TK-02</text>
+              <text x="410" y="455" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-weight="700">Resin B</text>
+              <rect x="378" y="466" width="60" height="10" rx="5" fill="#1e293b" stroke="#475569"/>
+              <rect id="bar-cap-B" x="378" y="466" width="18" height="10" rx="5" fill="#f59e0b"/>
+              <text id="txt-cap-B" x="408" y="490" text-anchor="middle" fill="#fbbf24" font-size="10.5" font-weight="800" class="font-mono-tech">30%</text>
+              <text id="txt-flow-B" x="408" y="506" text-anchor="middle" fill="#fb7185" font-size="9.5" font-weight="700" class="font-mono-tech">REGEN</text>
+            </g>
+
+            <!-- Small Brine Line B Click Target & Label -->
+            <g id="comp-BRINE_B" class="svg-clickable" onclick="inspectComp('BRINE_LINE')">
+              <rect x="546" y="390" width="114" height="22" rx="4" fill="#0f172a" fill-opacity="0.88" stroke="#facc15" stroke-width="1.2"/>
+              <text id="lbl-brine-B" x="603" y="404" text-anchor="middle" fill="#fde047" font-size="8.5" font-weight="800">◀ Hisap Brine (Draw)</text>
+            </g>
+
+            <!-- Salt / Brine Tank B (BT-02) -->
+            <g id="comp-BT02" class="svg-clickable" onclick="inspectComp('BT02')">
+              <rect x="648" y="424" width="74" height="104" rx="8" fill="url(#saltTankGrad)" stroke="#facc15" stroke-width="1.8"/>
+              <rect id="liq-BT02" x="652" y="460" width="66" height="64" fill="#eab308" fill-opacity="0.55" clip-path="url(#clip-bt02)"/>
+              <rect x="652" y="502" width="66" height="22" fill="#f8fafc" fill-opacity="0.78" clip-path="url(#clip-bt02)"/>
+              <circle id="float-BT02" cx="685" cy="462" r="5" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+              <text x="685" y="470" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="800">BT-02</text>
+              <text x="685" y="483" text-anchor="middle" fill="#fef9c3" font-size="8.5" font-weight="700">Salt Tank B</text>
+              <text id="txt-bt02-pct" x="685" y="516" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="800" class="font-mono-tech">68%</text>
+            </g>
+
+            <!-- Outlet Isolation Status Badge B -->
+            <g id="iso-badge-B">
+              <rect x="742" y="369" width="54" height="24" rx="5" fill="#7f1d1d" stroke="#ef4444"/>
+              <text id="iso-txt-B" x="769" y="384" text-anchor="middle" fill="#fca5a5" font-size="8.5" font-weight="800">ISOLATED</text>
+            </g>
+
+            <!-- ==================== 5. COMBINED SOFTENED OUTLET HEADER ==================== -->
+            <g id="comp-OUTLET" class="svg-clickable" onclick="inspectComp('OUTLET')">
+              <!-- Flowmeter FT-01 -->
+              <rect x="862" y="254" width="32" height="18" rx="3" fill="#0369a1" stroke="#38bdf8"/>
+              <circle cx="878" cy="295" r="10" fill="#475569" stroke="#22d3ee" stroke-width="2"/>
+              <text x="878" y="246" text-anchor="middle" fill="#cbd5e1" font-size="10" font-weight="800">FT-01</text>
+              <text id="val-FT01" x="878" y="324" text-anchor="middle" fill="#22d3ee" font-size="12" font-weight="800" class="font-mono-tech">12.5 m³/h</text>
+
+              <!-- Softened Water Quality Panel (HT-02) -->
+              <rect x="842" y="348" width="178" height="94" rx="8" fill="#0c4a6e" fill-opacity="0.82" stroke="#22d3ee" stroke-width="1.5"/>
+              <text x="931" y="367" text-anchor="middle" fill="#a5f3fc" font-size="10" font-weight="800">COMBINED OUTLET</text>
+              <line x1="854" y1="374" x2="1008" y2="374" stroke="#22d3ee" stroke-opacity="0.4"/>
+              <text x="856" y="395" fill="#e0f2fe" font-size="10.5" font-weight="700">HT-02 Hard:</text>
+              <text id="val-HT02" x="1006" y="395" text-anchor="end" fill="#4ade80" font-size="12" font-weight="800" class="font-mono-tech">2.0 ppm</text>
+              <rect id="box-qual-status" x="858" y="408" width="146" height="24" rx="5" fill="#065f46" stroke="#34d399"/>
+              <text id="txt-qual-status" x="931" y="424" text-anchor="middle" fill="#a7f3d0" font-size="10" font-weight="800">SOFT (&lt; 5 ppm)</text>
+
+              <!-- Exit Arrow Label -->
+              <text x="965" y="276" text-anchor="middle" fill="#22d3ee" font-size="10" font-weight="800">SOFTENED WATER ▶</text>
+              <text x="965" y="314" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-weight="700">To Utility / Chiller / RO</text>
+            </g>
+          </svg>
+        </div>
+
+        <!-- BOTTOM LEGEND & BLINKING ALARM TICKER -->
+        <div class="bg-slate-900/95 rounded-lg border border-slate-700/80 px-3 py-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-300 font-medium">
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>Raw/Hard Water</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-cyan-300"></span>Softened Water</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-yellow-400"></span>Brine Line (2-Way)</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>Backwash / Drain</span>
+          </div>
+          <div id="bottom-alarm-bar" class="w-full sm:w-auto sm:max-w-[490px] bg-emerald-900/60 border border-emerald-500/40 text-emerald-200 font-bold text-xs px-3 py-1.5 rounded-md flex items-center gap-2 overflow-x-auto whitespace-nowrap">
+            <span>✅</span>
+            <span id="alarm-ticker-text">System Normal — Duplex Continuity Active (Set A Service, Set B Regen)</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT SIDEBAR: 4 LEARNING & CONTROL TABS (4 cols) -->
+    <aside class="xl:col-span-4 flex flex-col gap-2.5">
+      <div class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-1.5 bg-slate-900/95 p-2 rounded-xl border border-slate-700/80">
+        <button id="tab-btn-insp" onclick="switchTab('insp')" class="nav-tab active py-2 px-2 rounded-lg text-xs font-bold text-white">🔍 Inspector</button>
+        <button id="tab-btn-man" onclick="switchTab('man')" class="nav-tab py-2 px-2 rounded-lg text-xs font-bold text-white">🎛️ Manual & Tests</button>
+        <button id="tab-btn-chem" onclick="switchTab('chem')" class="nav-tab py-2 px-2 rounded-lg text-xs font-bold text-emerald-200">🧪 Cycle & Matrix</button>
+        <button id="tab-btn-alarm" onclick="switchTab('alarm')" class="nav-tab py-2 px-2 rounded-lg text-xs font-bold text-white relative">
+          🚨 Alarms & Log
+          <span id="alarm-count-badge" class="hidden absolute -top-1.5 -right-1 bg-red-600 text-white text-[10px] px-1.5 rounded-full font-mono-tech">0</span>
+        </button>
+      </div>
+
+      <div class="bg-slate-900/95 border border-slate-700/80 rounded-xl p-3.5 shadow-xl flex-1 flex flex-col min-h-[480px] max-h-[680px] overflow-y-auto">
+
+        <!-- TAB 1: INSPECTOR -->
+        <div id="tab-insp" class="flex flex-col gap-3">
+          <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+            <div>
+              <span id="insp-tag" class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 font-mono-tech text-xs font-bold">BRINE LINE</span>
+              <h2 id="insp-name" class="text-sm font-bold text-white mt-1">Selang Garam 2-Arah / Bidirectional Brine Line</h2>
+            </div>
+            <span id="insp-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">ACTIVE</span>
+          </div>
+
+          <div class="bg-slate-800/70 rounded-lg p-3 border border-slate-700/60 text-xs">
+            <div class="text-sky-300 font-bold mb-1">▶️ Function in Normal Service:</div>
+            <p id="insp-normal" class="text-slate-200 leading-relaxed"></p>
+          </div>
+
+          <div class="bg-slate-800/70 rounded-lg p-3 border border-amber-500/30 text-xs">
+            <div class="text-amber-300 font-bold mb-1">🔄 Function during Regeneration:</div>
+            <p id="insp-regen" class="text-slate-200 leading-relaxed"></p>
+          </div>
+
+          <div class="bg-slate-800/70 rounded-lg p-3 border border-slate-700/60 text-xs">
+            <div class="text-cyan-300 font-bold mb-1">📊 Live State & Telemetry:</div>
+            <p id="insp-live" class="text-cyan-100 font-mono-tech leading-relaxed"></p>
+          </div>
+
+          <div class="bg-amber-950/30 rounded-lg p-3 border border-amber-500/40 text-xs">
+            <div class="text-amber-300 font-bold mb-1">💡 Field Operator Tip / Catatan Lapangan:</div>
+            <p id="insp-tip" class="text-amber-100/90 leading-relaxed"></p>
+          </div>
+        </div>
+
+        <!-- TAB 2: MANUAL & FIELD TROUBLESHOOTING TESTS -->
+        <div id="tab-man" class="hidden flex-col gap-3">
+          <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+            <h3 class="text-xs font-bold text-amber-300 uppercase">Manual Control & Field Tests</h3>
+            <span class="text-[11px] text-slate-400">Interactive Training</span>
+          </div>
+
+          <!-- 3 Field Mistake / Troubleshooting Simulators -->
+          <div class="bg-rose-950/30 border border-rose-500/40 rounded-xl p-2.5 space-y-1.5">
+            <div class="text-[11px] font-extrabold text-rose-300 uppercase">⚠️ Troubleshooting Simulators (Training)</div>
+            <button onclick="simLowPressureVenturi()" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-rose-900/40 hover:bg-rose-800/60 border border-rose-500/40 text-[11px] font-semibold text-rose-100 transition">
+              1. Low Feed Pressure (&lt;1.5 Bar) during Brine Draw → <strong>Venturi Fails!</strong>
+            </button>
+            <button onclick="simSaltBridgeBreakthrough()" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-amber-900/40 hover:bg-amber-800/60 border border-amber-500/40 text-[11px] font-semibold text-amber-100 transition">
+              2. Salt Bridge / Empty Salt Tank → <strong>Hardness Breakthrough (&gt;50 ppm)!</strong>
+            </button>
+            <button onclick="simBrineFloatOverflow()" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-purple-900/40 hover:bg-purple-800/60 border border-purple-500/40 text-[11px] font-semibold text-purple-100 transition">
+              3. Brine Float Stuck Open during Refill → <strong>Salt Tank Overflow!</strong>
+            </button>
+          </div>
+
+          <!-- Feed Pump Pressure Slider -->
+          <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
+            <div class="flex justify-between text-xs font-bold mb-1">
+              <span>P-01 Feed Pressure (PT-01)</span>
+              <span id="man-pt01-lbl" class="font-mono-tech text-sky-300">3.2 Bar</span>
+            </div>
+            <input type="range" id="sl-pt01" min="0" max="4.5" step="0.1" value="3.2" oninput="setManualPressure(this.value)" class="w-full accent-sky-400">
+            <div class="flex justify-between text-[10px] text-slate-400 mt-0.5">
+              <span>0.0 Bar</span><span class="text-amber-300">Min Venturi: 1.5 Bar</span><span>4.5 Bar</span>
+            </div>
+          </div>
+
+          <!-- Independent Stage Selectors -->
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="bg-slate-800/70 p-2 rounded-lg border border-slate-700">
+              <div class="font-bold text-sky-300 mb-1">Set A (CV-01)</div>
+              <select id="sel-man-A" onchange="setTrainStage('A', parseInt(this.value), true)" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs text-white">
+                <option value="1">1. Service</option>
+                <option value="2">2. Backwash</option>
+                <option value="3">3. Brine Draw</option>
+                <option value="4">4. Fast Rinse</option>
+                <option value="5">5. Brine Refill</option>
+              </select>
+            </div>
+            <div class="bg-slate-800/70 p-2 rounded-lg border border-slate-700">
+              <div class="font-bold text-amber-300 mb-1">Set B (CV-02)</div>
+              <select id="sel-man-B" onchange="setTrainStage('B', parseInt(this.value), true)" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs text-white">
+                <option value="1">1. Service</option>
+                <option value="2">2. Backwash</option>
+                <option value="3" selected>3. Brine Draw</option>
+                <option value="4">4. Fast Rinse</option>
+                <option value="5">5. Brine Refill</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Quick Utility Buttons -->
+          <div class="grid grid-cols-2 gap-1.5 text-[11px] font-bold">
+            <button onclick="refillSaltTank('A')" class="py-1.5 px-2 rounded bg-emerald-900/40 hover:bg-emerald-800/60 border border-emerald-500/40 text-emerald-200">🧂 Refill BT-01 (85%)</button>
+            <button onclick="refillSaltTank('B')" class="py-1.5 px-2 rounded bg-emerald-900/40 hover:bg-emerald-800/60 border border-emerald-500/40 text-emerald-200">🧂 Refill BT-02 (85%)</button>
+            <button onclick="exhaustResin('A')" class="col-span-2 py-1.5 px-2 rounded bg-amber-900/40 hover:bg-amber-800/60 border border-amber-500/40 text-amber-200">⚡ Simulate Resin A Exhausted (0%)</button>
+          </div>
+        </div>
+
+        <!-- TAB 3: CYCLE & MATRIX -->
+        <div id="tab-chem" class="hidden flex-col gap-3 text-xs">
+          <div class="border-b border-slate-700 pb-1.5">
+            <h3 class="font-bold text-emerald-300 uppercase">📋 5-Stage Control Valve Matrix</h3>
+          </div>
+
+          <div class="overflow-x-auto rounded-lg border border-slate-700">
+            <table class="w-full text-[10px] text-left border-collapse">
+              <thead class="bg-slate-800 text-slate-300">
+                <tr>
+                  <th class="p-1.5 border-b border-slate-700">Stage</th>
+                  <th class="p-1.5 border-b border-slate-700">Resin Flow</th>
+                  <th class="p-1.5 border-b border-slate-700">Brine Line</th>
+                  <th class="p-1.5 border-b border-slate-700">Outlet</th>
+                  <th class="p-1.5 border-b border-slate-700">Drain</th>
+                </tr>
+              </thead>
+              <tbody class="font-mono-tech">
+                <tr class="bg-slate-900/80 border-b border-slate-800">
+                  <td class="p-1.5 font-sans font-bold text-cyan-300">1. Service</td>
+                  <td class="p-1.5">Downflow</td><td class="p-1.5 text-slate-400">Idle</td><td class="p-1.5 text-emerald-400">OPEN</td><td class="p-1.5 text-red-400">CLS</td>
+                </tr>
+                <tr class="bg-slate-900/50 border-b border-slate-800">
+                  <td class="p-1.5 font-sans font-bold text-rose-300">2. Backwash</td>
+                  <td class="p-1.5 text-rose-300">Upflow ↑</td><td class="p-1.5 text-slate-400">Idle</td><td class="p-1.5 text-red-400">ISOL</td><td class="p-1.5 text-emerald-400">OPEN</td>
+                </tr>
+                <tr class="bg-amber-950/30 border-b border-slate-800">
+                  <td class="p-1.5 font-sans font-bold text-amber-300">3. Brine Draw</td>
+                  <td class="p-1.5">Slow Down</td><td class="p-1.5 text-yellow-300">Suction ◀</td><td class="p-1.5 text-red-400">ISOL</td><td class="p-1.5 text-emerald-400">OPEN</td>
+                </tr>
+                <tr class="bg-slate-900/50 border-b border-slate-800">
+                  <td class="p-1.5 font-sans font-bold text-rose-200">4. Fast Rinse</td>
+                  <td class="p-1.5">Fast Down</td><td class="p-1.5 text-slate-400">Idle</td><td class="p-1.5 text-red-400">ISOL</td><td class="p-1.5 text-emerald-400">OPEN</td>
+                </tr>
+                <tr class="bg-slate-900/80">
+                  <td class="p-1.5 font-sans font-bold text-yellow-300">5. Brine Refill</td>
+                  <td class="p-1.5">Bypass</td><td class="p-1.5 text-sky-300">Refill ▶</td><td class="p-1.5 text-red-400">ISOL</td><td class="p-1.5 text-red-400">CLS</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="space-y-2">
+            <div class="p-2.5 rounded-lg bg-cyan-950/30 border border-cyan-500/40">
+              <div class="font-bold text-cyan-200">⚗️ Service (Ion Exchange / Pelunakan)</div>
+              <div class="font-mono-tech text-[11px] text-white mt-1">2R-Na + Ca²⁺/Mg²⁺ → R₂-Ca/Mg + 2Na⁺</div>
+              <p class="text-[11px] text-slate-300 mt-1">Resin kation menangkap ion keras Kalsium & Magnesium penyebab kerak, lalu menukarnya dengan Natrium (Na⁺).</p>
+            </div>
+            <div class="p-2.5 rounded-lg bg-amber-950/30 border border-amber-500/40">
+              <div class="font-bold text-amber-200">🧂 Regeneration (Brine Draw / Cuci Garam)</div>
+              <div class="font-mono-tech text-[11px] text-white mt-1">R₂-Ca/Mg + 2NaCl → 2R-Na + CaCl₂/MgCl₂</div>
+              <p class="text-[11px] text-slate-300 mt-1">Larutan garam jenuh (NaCl) disedot Venturi lewat selang kecil untuk mengusir Ca²⁺/Mg²⁺ ke Drain dan mengisi ulang Na⁺ ke resin.</p>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-800/70 border border-slate-600/60">
+              <div class="font-bold text-sky-200">⚡ Mengapa 2 Set Paralel Digabung di Output?</div>
+              <p class="text-[11px] text-slate-300 mt-1">1) <strong>Kontinuitas 24/7:</strong> Saat satu set regenerasi (terisolasi dari outlet), set sebelahnya tetap memasok air lunak.<br>2) <strong>Kapasitas Puncak:</strong> Saat keduanya di mode Service, flow rate output menjadi 2x lipat (~25 m³/h).</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: ALARMS & EVENT LOG -->
+        <div id="tab-alarm" class="hidden flex-col gap-2.5">
+          <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+            <h3 class="text-xs font-bold text-red-400 uppercase">Active Alarms & Event Log</h3>
+            <button onclick="clearAlarms()" class="px-2.5 py-1 rounded bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/50 text-emerald-200 text-[11px] font-bold">Reset Faults</button>
+          </div>
+          <div id="alarm-list" class="flex flex-col gap-2 text-xs"></div>
+        </div>
+
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    // ==================== SYSTEM STATE ====================
+    const STAGES = {
+      1: { key: 'SERVICE', label: 'SERVICE', short: '1. Service' },
+      2: { key: 'BACKWASH', label: 'BACKWASH', short: '2. Backwash' },
+      3: { key: 'BRINE_DRAW', label: 'BRINE DRAW', short: '3. Brine Draw' },
+      4: { key: 'FAST_RINSE', label: 'FAST RINSE', short: '4. Fast Rinse' },
+      5: { key: 'BRINE_REFILL', label: 'BRINE REFILL', short: '5. Brine Refill' }
+    };
+
+    const state = {
+      lang: 'both',
+      modeLabel: 'A SERVICE / B REGEN',
+      pumpRunning: true,
+      feedPressure: 3.2,
+      rawHardness: 180.0,
+      outletHardness: 2.0,
+      makeupLevel: 84,
+      targetTrain: 'B',
+      autoCycle: true,
+      stageTimer: 12.0,
+      selectedComp: 'BRINE_LINE',
+
+      trains: {
+        A: { stage: 1, resinCap: 78.0, brineLvl: 85.0, flow: 12.5, floatStuck: false },
+        B: { stage: 3, resinCap: 30.0, brineLvl: 68.0, flow: 0.0, floatStuck: false }
+      },
+
+      alarms: {
+        lowPressVenturi: false,
+        hardnessBreakthrough: false,
+        brineOverflowA: false,
+        brineOverflowB: false
+      },
+      logs: []
+    };
+
+    // ==================== INSPECTOR DATABASE (ID + EN) ====================
+    const compDB = {
+      T01: {
+        tag: 'T-01',
+        name: 'Make-up Water Tank / Tangki Air Baku',
+        normal: 'Menampung air baku (Raw/Hard Water ~180 ppm CaCO₃) untuk menjaga suplai stabil ke pompa feed P-01.',
+        regen: 'Tetap menyuplai air baku bertekanan untuk proses Backwash, dorongan Venturi Brine Draw, dan Fast Rinse.',
+        tip: 'Pastikan level T-01 selalu >30% agar pompa P-01 tidak dry-run saat kedua train beroperasi paralel.'
+      },
+      P01: {
+        tag: 'P-01',
+        name: 'Feed Water Pump / Pompa Dorong Air Baku',
+        normal: 'Mendorong air baku dari T-01 menuju Header Inlet Paralel (Set A & Set B) pada tekanan 2.5–3.5 Bar.',
+        regen: 'Tekanan dorong P-01 (minimal 1.5–2.0 Bar) sangat krusial untuk menciptakan vakum pada Venturi Injector saat Brine Draw.',
+        tip: 'Jika tekanan PT-01 turun di bawah 1.5 Bar, larutan garam tidak akan tersedot dari Salt Tank!'
+      },
+      PT01: {
+        tag: 'PT-01',
+        name: 'Inlet Pressure Gauge / Sensor Tekanan Masuk',
+        normal: 'Memantau tekanan kerja masuk ke kedua Softener Control Valve (normal ~3.2 Bar).',
+        regen: 'Menjadi syarat utama agar efek vakum Venturi di CV-01 / CV-02 bekerja menyedot air garam.',
+        tip: 'Gunakan slider PT-01 di tab Manual & Tests untuk melihat efek tekanan rendah terhadap proses Brine Draw.'
+      },
+      CV01: {
+        tag: 'CV-01',
+        name: 'Softener Control Valve A / Katup Kontrol Otomatis A',
+        normal: 'Mengarahkan air baku ke bawah melewati resin TK-01 lalu keluar melalui riser tube ke Header Outlet Gabungan.',
+        regen: 'Mengisolasi jalur ke Header Outlet secara otomatis, lalu mengatur 4 tahap regenerasi (Backwash → Brine Draw → Fast Rinse → Brine Refill).',
+        tip: 'Di dalam kepala valve ini terdapat Venturi Injector yang terhubung langsung ke selang kecil Salt Tank.'
+      },
+      CV02: {
+        tag: 'CV-02',
+        name: 'Softener Control Valve B / Katup Kontrol Otomatis B',
+        normal: 'Mengarahkan air baku ke bawah melewati resin TK-02 lalu keluar ke Header Outlet Gabungan.',
+        regen: 'Menutup jalur outlet agar air garam tidak mencemari air bersih, membuang kotoran ke Drain B, dan mengoperasikan selang garam 2 arah.',
+        tip: 'Saat CV-02 regenerasi, Set A tetap memasok air lunak tanpa henti ke utilitas.'
+      },
+      TK01: {
+        tag: 'TK-01',
+        name: 'Ion Exchange Resin Tank A / Tabung Resin Kation A',
+        normal: 'Berisi resin kation bermuatan Na⁺. Aliran Downflow menukar ion keras Ca²⁺/Mg²⁺ dengan Na⁺ sehingga keluar air lunak (<5 ppm).',
+        regen: 'Saat Backwash aliran berbalik Upflow (ke atas) untuk menggemburkan resin; saat Brine Draw resin dibanjiri NaCl untuk memulihkan kapasitas ke 100%.',
+        tip: 'Jika kapasitas resin mencapai 0% tanpa regenerasi, akan terjadi Hardness Breakthrough (air output jadi keras).'
+      },
+      TK02: {
+        tag: 'TK-02',
+        name: 'Ion Exchange Resin Tank B / Tabung Resin Kation B',
+        normal: 'Menghilangkan kesadahan air bersama TK-01 (mode paralel) atau bergantian (mode alternating).',
+        regen: 'Sedang/dapat melakukan pencucian resin menggunakan larutan garam dari BT-02 sambil terisolasi dari output.',
+        tip: 'Perhatikan pipa tengah (riser tube) dan saringan bawah (bottom strainer) yang mencegah butiran resin ikut terbawa keluar.'
+      },
+      BT01: {
+        tag: 'BT-01',
+        name: 'Salt / Brine Tank A / Tangki Garam A',
+        normal: 'Menyimpan tumpukan garam NaCl dan larutan garam jenuh (Brine) yang siap digunakan untuk siklus regenerasi berikutnya.',
+        regen: 'Level air garam turun saat disedot pada tahap Brine Draw, lalu diisi balik air lunak pada tahap Brine Refill.',
+        tip: 'Periksa secara rutin agar tidak terjadi Salt Bridge (garam menggumpal keras di atas air sehingga larutan tidak jenuh).'
+      },
+      BT02: {
+        tag: 'BT-02',
+        name: 'Salt / Brine Tank B / Tangki Garam B',
+        normal: 'Menyimpan larutan garam jenuh NaCl untuk regenerasi tabung resin TK-02.',
+        regen: 'Terhubung langsung ke CV-02 melalui selang kecil 2-arah (Brine Line) yang dilengkapi pelampung pengaman (safety float).',
+        tip: 'Jika pelampung (float valve) macet terbuka saat Brine Refill, tangki garam bisa meluap (Overflow)!'
+      },
+      BRINE_LINE: {
+        tag: 'BRINE LINE',
+        name: 'Selang Garam 2-Arah / Bidirectional Small Brine Line',
+        normal: 'Tertutup (Idle) di dalam Control Valve sehingga tidak ada aliran garam ke tabung resin saat mode Service.',
+        regen: 'Bekerja DUA ARAH: 1) Menyedot (BT → CV) saat Brine Draw lewat vakum Venturi; 2) Mengisi balik (CV → BT) saat Brine Refill.',
+        tip: 'Pastikan sambungan selang kecil ini kedap udara; kebocoran udara sekecil apa pun akan menggagalkan daya hisap Venturi.'
+      },
+      DRAIN: {
+        tag: 'DRAIN A / B',
+        name: 'Backwash & Brine Drain Line / Jalur Pembuangan',
+        normal: 'Tertutup rapat saat unit dalam tahap Service.',
+        regen: 'Terbuka saat Backwash, Brine Draw, dan Fast Rinse untuk membuang sedimen, ion Ca²⁺/Mg²⁺, dan sisa garam ke saluran pembuangan.',
+        tip: 'Jalur drain harus memiliki air-gap agar tidak terjadi aliran balik (back-siphonage) dari saluran pembuangan.'
+      },
+      OUTLET: {
+        tag: 'FT-01 / HT-02',
+        name: 'Combined Softened Water Header / Header Outlet Gabungan',
+        normal: 'Menggabungkan air lunak dari Set A & Set B (~25 m³/h paralel, atau ~12.5 m³/h tunggal) menuju Chiller/Boiler/RO.',
+        regen: 'Tetap aman dan bersih (<5 ppm) karena unit yang sedang regenerasi otomatis terisolasi dari header ini.',
+        tip: 'Pantau HT-02 (Hardness Analyzer). Jika nilai naik >5 ppm, segera cek kapasitas resin dan ketersediaan garam di Salt Tank.'
+      }
+    };
+
+    function addLog(msg) {
+      const ts = new Date().toTimeString().slice(0, 8);
+      state.logs.unshift({ ts, msg });
+      if (state.logs.length > 18) state.logs.pop();
+    }
+
+    // ==================== PRESETS & CONTROLS ====================
+    function applyPreset(preset) {
+      clearAlarms(true);
+      state.pumpRunning = true;
+      state.feedPressure = 3.2;
+      document.getElementById('sl-pt01').value = 3.2;
+      document.getElementById('man-pt01-lbl').textContent = '3.2 Bar';
+
+      if (preset === 'PARALLEL') {
+        state.modeLabel = 'PARALLEL SERVICE';
+        state.trains.A = { stage: 1, resinCap: 86, brineLvl: 85, flow: 12.5, floatStuck: false };
+        state.trains.B = { stage: 1, resinCap: 82, brineLvl: 85, flow: 12.5, floatStuck: false };
+        state.autoCycle = false;
+        addLog('Preset: Parallel Service — Set A & Set B aktif bersamaan (~25.0 m³/h).');
+      } else if (preset === 'A_SVC_B_REG') {
+        state.modeLabel = 'A SERVICE / B REGEN';
+        state.trains.A = { stage: 1, resinCap: 78, brineLvl: 85, flow: 12.5, floatStuck: false };
+        state.trains.B = { stage: 3, resinCap: 30, brineLvl: 68, flow: 0.0, floatStuck: false };
+        state.targetTrain = 'B';
+        state.autoCycle = true;
+        state.stageTimer = 12.0;
+        addLog('Preset: A Service / B Regen — Set A suplai air lunak, Set B menyedot garam (Brine Draw).');
+      } else if (preset === 'A_REG_B_SVC') {
+        state.modeLabel = 'A REGEN / B SERVICE';
+        state.trains.A = { stage: 2, resinCap: 18, brineLvl: 85, flow: 0.0, floatStuck: false };
+        state.trains.B = { stage: 1, resinCap: 88, brineLvl: 85, flow: 12.5, floatStuck: false };
+        state.targetTrain = 'A';
+        state.autoCycle = true;
+        state.stageTimer = 10.0;
+        addLog('Preset: A Regen / B Service — Set A mulai Backwash, Set B menjaga suplai output.');
+      }
+      updateUI();
+    }
+
+    function stopAndReset() {
+      clearAlarms(true);
+      state.pumpRunning = false;
+      state.feedPressure = 0.0;
+      state.autoCycle = false;
+      state.modeLabel = 'STANDBY';
+      state.trains.A.stage = 1; state.trains.A.flow = 0;
+      state.trains.B.stage = 1; state.trains.B.flow = 0;
+      document.getElementById('sl-pt01').value = 0.0;
+      document.getElementById('man-pt01-lbl').textContent = '0.0 Bar';
+      addLog('System Stopped & Reset to Standby.');
+      updateUI();
+    }
+
+    function selectTargetTrain(t) {
+      state.targetTrain = t;
+      updateUI();
+    }
+
+    function toggleAutoCycle() {
+      state.autoCycle = !state.autoCycle;
+      if (state.autoCycle && state.stageTimer <= 0) state.stageTimer = 10.0;
+      addLog(`Auto-Cycle ${state.autoCycle ? 'RESUMED' : 'PAUSED'} for Train ${state.targetTrain}.`);
+      updateUI();
+    }
+
+    function setTargetStage(stg) {
+      setTrainStage(state.targetTrain, stg, false);
+    }
+
+    function setTrainStage(trainKey, stg, manualMode) {
+      state.trains[trainKey].stage = stg;
+      if (manualMode) {
+        state.autoCycle = false;
+        state.modeLabel = 'MANUAL';
+      }
+      state.stageTimer = stg === 3 ? 12.0 : 8.0;
+      addLog(`Train ${trainKey} (CV-0${trainKey === 'A' ? '1' : '2'}) switched to ${STAGES[stg].short}.`);
+      updateUI();
+    }
+
+    function setManualPressure(val) {
+      state.feedPressure = parseFloat(val);
+      state.pumpRunning = state.feedPressure > 0.2;
+      document.getElementById('man-pt01-lbl').textContent = state.feedPressure.toFixed(1) + ' Bar';
+      updateUI();
+    }
+
+    function refillSaltTank(t) {
+      state.trains[t].brineLvl = 85;
+      state.trains[t].floatStuck = false;
+      state.alarms['brineOverflow' + t] = false;
+      addLog(`Salt Tank BT-0${t === 'A' ? '1' : '2'} refilled to 85%.`);
+      updateUI();
+    }
+
+    function exhaustResin(t) {
+      state.trains[t].resinCap = 0;
+      state.trains[t].stage = 1;
+      addLog(`⚠️ Resin TK-0${t === 'A' ? '1' : '2'} exhausted (0%) while in Service!`);
+      updateUI();
+    }
+
+    // ==================== 3 FIELD TROUBLESHOOTING SIMULATORS ====================
+    function simLowPressureVenturi() {
+      applyPreset('A_SVC_B_REG');
+      state.feedPressure = 1.1;
+      document.getElementById('sl-pt01').value = 1.1;
+      document.getElementById('man-pt01-lbl').textContent = '1.1 Bar';
+      state.alarms.lowPressVenturi = true;
+      addLog('🚨 TEST 1: Feed Pressure turun ke 1.1 Bar (<1.5 Bar) saat Brine Draw! Venturi CV-02 gagal menyedot garam.');
+      switchTab('alarm');
+      updateUI();
+    }
+
+    function simSaltBridgeBreakthrough() {
+      applyPreset('A_SVC_B_REG');
+      state.trains.A.resinCap = 0;
+      state.trains.A.brineLvl = 5;
+      state.alarms.hardnessBreakthrough = true;
+      addLog('🚨 TEST 2: Salt Bridge / Salt Tank kosong → Resin TK-01 jenuh 0%, Hardness Breakthrough (>50 ppm) di Outlet!');
+      switchTab('alarm');
+      updateUI();
+    }
+
+    function simBrineFloatOverflow() {
+      applyPreset('A_SVC_B_REG');
+      state.trains.B.stage = 5; // Brine Refill
+      state.trains.B.brineLvl = 92;
+      state.trains.B.floatStuck = true;
+      state.autoCycle = false;
+      addLog('🚨 TEST 3: Pelampung BT-02 macet terbuka saat Brine Refill! Level tangki garam naik menuju Overflow...');
+      switchTab('alarm');
+      updateUI();
+    }
+
+    function clearAlarms(silent = false) {
+      state.alarms = { lowPressVenturi: false, hardnessBreakthrough: false, brineOverflowA: false, brineOverflowB: false };
+      state.trains.A.floatStuck = false;
+      state.trains.B.floatStuck = false;
+      if (state.trains.A.brineLvl > 95) state.trains.A.brineLvl = 85;
+      if (state.trains.B.brineLvl > 95) state.trains.B.brineLvl = 85;
+      if (state.trains.A.resinCap < 10) state.trains.A.resinCap = 80;
+      if (state.feedPressure < 1.5 && state.pumpRunning) {
+        state.feedPressure = 3.2;
+        document.getElementById('sl-pt01').value = 3.2;
+        document.getElementById('man-pt01-lbl').textContent = '3.2 Bar';
+      }
+      if (!silent) {
+        addLog('All active alarms & faults reset.');
+        updateUI();
+      }
+    }
+
+    function inspectComp(id) {
+      state.selectedComp = id;
+      document.querySelectorAll('.svg-clickable').forEach(el => el.classList.remove('svg-selected'));
+      const el = document.getElementById('comp-' + id);
+      if (el) el.classList.add('svg-selected');
+      renderInspector();
+    }
+
+    function switchTab(tab) {
+      ['insp', 'man', 'chem', 'alarm'].forEach(t => {
+        document.getElementById('tab-' + t).classList.add('hidden');
+        document.getElementById('tab-' + t).classList.remove('flex');
+        document.getElementById('tab-btn-' + t).classList.remove('active');
+      });
+      document.getElementById('tab-' + tab).classList.remove('hidden');
+      document.getElementById('tab-' + tab).classList.add('flex');
+      document.getElementById('tab-btn-' + tab).classList.add('active');
+    }
+
+    function setLang(l) {
+      state.lang = l;
+      ['both', 'id', 'en'].forEach(x => {
+        document.getElementById('lang-' + x).className = x === l
+          ? 'px-2 py-1 rounded-md bg-sky-600 text-white'
+          : 'px-2 py-1 rounded-md text-slate-400 hover:text-white';
+      });
+      document.getElementById('hdr-title').textContent =
+        l === 'id' ? 'Simulator SCADA Duplex Parallel Water Softener' :
+        l === 'en' ? 'Duplex Parallel Water Softener SCADA Simulator' :
+        'Duplex Parallel Water Softener Simulator';
+      document.getElementById('btn-par-lbl').textContent = l === 'id' ? 'Paralel (A & B)' : 'Parallel (A & B)';
+      document.getElementById('btn-ab-lbl').textContent = l === 'id' ? 'A Service / B Regen' : 'A Service / B Regen';
+      document.getElementById('btn-ba-lbl').textContent = l === 'id' ? 'A Regen / B Service' : 'A Regen / B Service';
+      document.getElementById('btn-stop-lbl').textContent = l === 'id' ? 'Stop / Reset' : 'Stop / Reset';
+    }
+
+    // ==================== PHYSICS & AUTO-CYCLE TICK (100ms) ====================
+    function simTick() {
+      const hasFlow = state.pumpRunning && state.feedPressure > 0.3;
+      const venturiOK = state.feedPressure >= 1.5;
+
+      // Auto-Cycle progression for targetTrain if in regen (stages 2..5)
+      if (state.autoCycle && hasFlow) {
+        const tr = state.trains[state.targetTrain];
+        if (tr.stage >= 2 && tr.stage <= 5) {
+          state.stageTimer -= 0.1;
+          if (state.stageTimer <= 0) {
+            if (tr.stage < 5) {
+              tr.stage += 1;
+              state.stageTimer = tr.stage === 3 ? 12.0 : 8.0;
+              addLog(`Auto-Cycle: Train ${state.targetTrain} → ${STAGES[tr.stage].short}.`);
+            } else {
+              tr.stage = 1;
+              tr.resinCap = 100.0;
+              state.autoCycle = false;
+              state.modeLabel = 'PARALLEL SERVICE';
+              addLog(`✅ Train ${state.targetTrain} Regeneration Complete! Returning to Parallel Service.`);
+            }
+          }
+        }
+      }
+
+      // Update Train A & B Physics
+      let totalSoftFlow = 0;
+      let anyBreakthrough = false;
+      let venturiFail = false;
+
+      ['A', 'B'].forEach(k => {
+        const tr = state.trains[k];
+        if (!hasFlow) {
+          tr.flow = 0;
+          return;
+        }
+
+        if (tr.stage === 1) {
+          // Service
+          tr.flow = 12.5 * Math.min(1.15, state.feedPressure / 3.2);
+          totalSoftFlow += tr.flow;
+          tr.resinCap = Math.max(0, tr.resinCap - 0.035);
+          if (tr.resinCap <= 1) anyBreakthrough = true;
+        } else if (tr.stage === 2) {
+          // Backwash
+          tr.flow = 0;
+        } else if (tr.stage === 3) {
+          // Brine Draw
+          tr.flow = 0;
+          if (venturiOK && tr.brineLvl > 8) {
+            tr.brineLvl = Math.max(8, tr.brineLvl - 0.35);
+            tr.resinCap = Math.min(98, tr.resinCap + 0.55);
+          } else if (!venturiOK) {
+            venturiFail = true;
+          }
+        } else if (tr.stage === 4) {
+          // Fast Rinse
+          tr.flow = 0;
+          tr.resinCap = Math.min(100, tr.resinCap + 0.08);
+        } else if (tr.stage === 5) {
+          // Brine Refill
+          tr.flow = 0;
+          if (tr.floatStuck) {
+            tr.brineLvl = Math.min(100, tr.brineLvl + 0.65);
+            if (tr.brineLvl >= 98) state.alarms['brineOverflow' + k] = true;
+          } else {
+            tr.brineLvl = Math.min(85, tr.brineLvl + 0.55);
+          }
+        }
+      });
+
+      state.alarms.lowPressVenturi = venturiFail;
+      state.alarms.hardnessBreakthrough = anyBreakthrough;
+
+      const targetHardness = totalSoftFlow > 0.5 ? (anyBreakthrough ? 68.5 : 2.0) : 0.0;
+      state.outletHardness += (targetHardness - state.outletHardness) * 0.18;
+
+      updateUI(totalSoftFlow);
+    }
+
+    // ==================== UI RENDERER ====================
+    function setPipe(id, active, cls = 'pipe-flow', color = null) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (color) el.setAttribute('stroke', color);
+      el.setAttribute('class', active ? cls : 'pipe-stopped');
+    }
+
+    function updateUI(totalSoftFlow = null) {
+      const now = new Date();
+      document.getElementById('live-clock').textContent =
+        now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + String(now.getDate()).padStart(2,'0') + ' ' + now.toTimeString().slice(0,8);
+
+      // Header Mode Badge
+      const badge = document.getElementById('hdr-mode-badge');
+      badge.textContent = state.modeLabel;
+      badge.className = state.modeLabel === 'PARALLEL SERVICE'
+        ? 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/40'
+        : state.modeLabel === 'STANDBY'
+          ? 'px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-semibold'
+          : 'px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40';
+
+      // Target Train Selector & Stage Buttons
+      document.getElementById('sel-train-A').className = state.targetTrain === 'A'
+        ? 'px-2 py-0.5 rounded-md bg-amber-600 text-white font-bold'
+        : 'px-2 py-0.5 rounded-md text-slate-400 hover:text-white font-bold';
+      document.getElementById('sel-train-B').className = state.targetTrain === 'B'
+        ? 'px-2 py-0.5 rounded-md bg-amber-600 text-white font-bold'
+        : 'px-2 py-0.5 rounded-md text-slate-400 hover:text-white font-bold';
+
+      document.getElementById('btn-autocycle').textContent = state.autoCycle ? '⏸ Pause Auto' : '▶ Auto-Cycle';
+      const activeStg = state.trains[state.targetTrain].stage;
+      document.getElementById('stage-timer-lbl').textContent =
+        (state.autoCycle && activeStg >= 2) ? `${Math.ceil(state.stageTimer)}s` : 'Manual';
+
+      for (let i = 1; i <= 5; i++) {
+        const b = document.getElementById('stg-btn-' + i);
+        b.className = activeStg === i
+          ? 'px-2 py-1 rounded-lg bg-amber-600 text-white border border-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.55)] transition'
+          : 'px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 transition';
+      }
+
+      document.getElementById('sel-man-A').value = state.trains.A.stage;
+      document.getElementById('sel-man-B').value = state.trains.B.stage;
+
+      // Pump & Pressure
+      const hasFlow = state.pumpRunning && state.feedPressure > 0.3;
+      const venturiOK = state.feedPressure >= 1.5;
+      document.getElementById('p01-impeller').classList.toggle('impeller-spin', hasFlow);
+      document.getElementById('ind-P01').setAttribute('fill', hasFlow ? '#22c55e' : '#ef4444');
+      document.getElementById('lbl-p01-state').textContent = hasFlow ? 'RUNNING' : 'STOPPED';
+      document.getElementById('lbl-p01-state').setAttribute('fill', hasFlow ? '#4ade80' : '#f87171');
+      document.getElementById('val-PT01').textContent = state.feedPressure.toFixed(1) + ' Bar';
+      document.getElementById('val-PT01').setAttribute('fill', state.feedPressure < 1.5 && hasFlow ? '#f87171' : '#38bdf8');
+
+      // Main Inlet Piping
+      setPipe('flow-main-in', hasFlow, 'pipe-flow');
+      setPipe('flow-in-A', hasFlow, 'pipe-flow');
+      setPipe('flow-in-B', hasFlow, 'pipe-flow');
+
+      // Update Train A & B Visuals
+      ['A', 'B'].forEach(k => {
+        const tr = state.trains[k];
+        const idx = k === 'A' ? '01' : '02';
+        const isService = tr.stage === 1;
+        const isDrain = tr.stage === 2 || tr.stage === 3 || tr.stage === 4;
+        const isSuction = tr.stage === 3 && hasFlow && venturiOK && tr.brineLvl > 8;
+        const isRefill = tr.stage === 5 && hasFlow;
+
+        // CV Badge & LED
+        const cvBadge = document.getElementById(`badge-cv${idx}-stg`);
+        cvBadge.textContent = STAGES[tr.stage].label;
+        cvBadge.setAttribute('fill', isService ? '#4ade80' : (tr.stage === 3 || tr.stage === 5 ? '#facc15' : '#fb7185'));
+        document.getElementById(`ind-CV${idx}`).setAttribute('fill', isService ? '#22c55e' : '#facc15');
+        document.getElementById(`venturi-${k}`).setAttribute('fill', isSuction ? '#facc15' : '#334155');
+
+        // Outlet Isolation Badge & Pipe
+        const isoBox = document.getElementById(`iso-badge-${k}`).firstElementChild;
+        const isoTxt = document.getElementById(`iso-txt-${k}`);
+        if (isService && hasFlow) {
+          isoBox.setAttribute('fill', '#064e3b'); isoBox.setAttribute('stroke', '#22c55e');
+          isoTxt.setAttribute('fill', '#4ade80'); isoTxt.textContent = 'OPEN';
+        } else {
+          isoBox.setAttribute('fill', '#7f1d1d'); isoBox.setAttribute('stroke', '#ef4444');
+          isoTxt.setAttribute('fill', '#fca5a5'); isoTxt.textContent = isService ? 'CLOSED' : 'ISOLATED';
+        }
+        setPipe(`flow-out-${k}`, isService && hasFlow, 'pipe-flow', '#22d3ee');
+
+        // Drain Pipe
+        setPipe(`flow-drain-${k}`, isDrain && hasFlow, tr.stage === 4 ? 'pipe-flow-fast' : 'pipe-flow', '#fb7185');
+
+        // Bidirectional Small Brine Line
+        const brineLbl = document.getElementById(`lbl-brine-${k}`);
+        if (isSuction) {
+          setPipe(`flow-brine-${k}`, true, 'pipe-flow-brine-suction', '#facc15');
+          brineLbl.textContent = '◀ Hisap Brine (Draw)';
+          brineLbl.setAttribute('fill', '#fde047');
+        } else if (isRefill) {
+          setPipe(`flow-brine-${k}`, true, 'pipe-flow-brine-refill', '#38bdf8');
+          brineLbl.textContent = '▶ Isi Balik (Refill)';
+          brineLbl.setAttribute('fill', '#7dd3fc');
+        } else if (tr.stage === 3 && !venturiOK) {
+          setPipe(`flow-brine-${k}`, false);
+          brineLbl.textContent = '⚠ Venturi Low Press';
+          brineLbl.setAttribute('fill', '#f87171');
+        } else {
+          setPipe(`flow-brine-${k}`, false);
+          brineLbl.textContent = `Selang Garam ${k} (Idle)`;
+          brineLbl.setAttribute('fill', '#94a3b8');
+        }
+
+        // Internal Resin Tank Flow Arrows
+        const intCls = !hasFlow || tr.stage === 5 ? 'pipe-stopped' :
+                       tr.stage === 2 ? 'pipe-flow-reverse' :
+                       tr.stage === 4 ? 'pipe-flow-fast' : 'pipe-flow';
+        const intCol = tr.stage === 3 ? '#facc15' : (tr.stage === 2 ? '#fb7185' : '#38bdf8');
+        setPipe(`int-flow-${k}-L`, hasFlow && tr.stage !== 5, intCls, intCol);
+        setPipe(`int-flow-${k}-R`, hasFlow && tr.stage !== 5, intCls, intCol);
+
+        // Resin Capacity Bar & Flow Text
+        const capW = Math.round((tr.resinCap / 100) * 60);
+        const capBar = document.getElementById(`bar-cap-${k}`);
+        capBar.setAttribute('width', capW);
+        capBar.setAttribute('fill', tr.resinCap > 40 ? '#22c55e' : (tr.resinCap > 15 ? '#f59e0b' : '#ef4444'));
+        document.getElementById(`txt-cap-${k}`).textContent = Math.round(tr.resinCap) + '%';
+        document.getElementById(`txt-flow-${k}`).textContent = isService ? `${tr.flow.toFixed(1)} m³/h` : 'REGEN';
+        document.getElementById(`txt-flow-${k}`).setAttribute('fill', isService ? '#22d3ee' : '#fb7185');
+
+        // Salt Tank Brine Level
+        const baseY = k === 'A' ? 234 : 524;
+        const maxH = 96;
+        const liqH = Math.max(6, (tr.brineLvl / 100) * maxH);
+        const liqEl = document.getElementById(`liq-BT${idx}`);
+        liqEl.setAttribute('y', baseY - liqH);
+        liqEl.setAttribute('height', liqH);
+        document.getElementById(`float-BT${idx}`).setAttribute('cy', Math.max(baseY - maxH + 6, baseY - liqH + 2));
+        document.getElementById(`txt-bt${idx}-pct`).textContent = Math.round(tr.brineLvl) + '%';
+      });
+
+      // Combined Outlet Header
+      const calcFlow = totalSoftFlow !== null ? totalSoftFlow : (state.trains.A.flow + state.trains.B.flow);
+      setPipe('flow-out-combined', calcFlow > 0.5, calcFlow > 18 ? 'pipe-flow-fast' : 'pipe-flow', '#22d3ee');
+      document.getElementById('val-FT01').textContent = calcFlow.toFixed(1) + ' m³/h';
+      document.getElementById('val-HT02').textContent = state.outletHardness.toFixed(1) + ' ppm';
+
+      const isHard = state.outletHardness > 5.0;
+      document.getElementById('val-HT02').setAttribute('fill', isHard ? '#f87171' : '#4ade80');
+      document.getElementById('box-qual-status').setAttribute('fill', isHard ? '#7f1d1d' : '#065f46');
+      document.getElementById('box-qual-status').setAttribute('stroke', isHard ? '#ef4444' : '#34d399');
+      document.getElementById('txt-qual-status').textContent = isHard ? 'HARD ALARM (>5 ppm)' : 'SOFT (< 5 ppm)';
+      document.getElementById('txt-qual-status').setAttribute('fill', isHard ? '#fecaca' : '#a7f3d0');
+
+      renderAlarms();
+      renderInspector();
+    }
+
+    function renderAlarms() {
+      const act = [];
+      if (state.alarms.lowPressVenturi) act.push('🚨 LOW FEED PRESSURE (<1.5 Bar) — Venturi Brine Suction Failed!');
+      if (state.alarms.hardnessBreakthrough) act.push('🚨 HARDNESS BREAKTHROUGH (HT-02 > 5 ppm) — Resin Exhausted / Salt Bridge!');
+      if (state.alarms.brineOverflowA) act.push('🚨 BT-01 SALT TANK HIGH-HIGH OVERFLOW (Float Stuck Open)!');
+      if (state.alarms.brineOverflowB) act.push('🚨 BT-02 SALT TANK HIGH-HIGH OVERFLOW (Float Stuck Open)!');
+
+      const badge = document.getElementById('alarm-count-badge');
+      badge.textContent = act.length;
+      badge.classList.toggle('hidden', act.length === 0);
+
+      const bar = document.getElementById('bottom-alarm-bar');
+      const txt = document.getElementById('alarm-ticker-text');
+      if (act.length > 0) {
+        bar.className = 'w-full sm:w-auto sm:max-w-[490px] bg-amber-500/95 text-slate-950 font-bold text-xs px-3 py-1.5 rounded-md flex items-center gap-2 overflow-x-auto whitespace-nowrap alarm-blink';
+        txt.textContent = act.join('  |  ');
+      } else {
+        bar.className = 'w-full sm:w-auto sm:max-w-[490px] bg-emerald-900/60 border border-emerald-500/40 text-emerald-200 font-bold text-xs px-3 py-1.5 rounded-md flex items-center gap-2';
+        txt.textContent = `System Normal — ${state.modeLabel} | Outlet: ${state.outletHardness.toFixed(1)} ppm`;
+      }
+
+      const list = document.getElementById('alarm-list');
+      let html = act.length === 0
+        ? `<div class="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-700/50 text-emerald-300 font-semibold">✅ No active alarms / Sistem beroperasi normal.</div>`
+        : act.map(a => `<div class="p-2 rounded-lg bg-red-950/50 border border-red-500/50 text-red-200 font-bold">${a}</div>`).join('');
+
+      if (state.logs.length > 0) {
+        html += `<div class="text-[11px] font-bold text-slate-400 mt-1">Event Log:</div>`;
+        html += state.logs.map(l => `<div class="text-[11px] text-slate-300 bg-slate-800/60 px-2 py-1 rounded font-mono-tech"><span class="text-sky-400">[${l.ts}]</span> ${l.msg}</div>`).join('');
+      }
+      list.innerHTML = html;
+    }
+
+    function renderInspector() {
+      const info = compDB[state.selectedComp] || compDB.BRINE_LINE;
+      document.getElementById('insp-tag').textContent = info.tag;
+      document.getElementById('insp-name').textContent = info.name;
+      document.getElementById('insp-normal').textContent = info.normal;
+      document.getElementById('insp-regen').textContent = info.regen;
+      document.getElementById('insp-tip').textContent = info.tip;
+
+      const totalFlow = (state.trains.A.flow + state.trains.B.flow).toFixed(1);
+      const live = `PT-01: ${state.feedPressure.toFixed(1)} Bar | Set A: ${STAGES[state.trains.A.stage].label} (${Math.round(state.trains.A.resinCap)}%) | Set B: ${STAGES[state.trains.B.stage].label} (${Math.round(state.trains.B.resinCap)}%) | Out: ${totalFlow} m³/h (${state.outletHardness.toFixed(1)} ppm)`;
+      document.getElementById('insp-live').textContent = live;
+    }
+
+    // ==================== INIT ====================
+    window.onload = function () {
+      applyPreset('A_SVC_B_REG');
+      inspectComp('BRINE_LINE');
+      setInterval(simTick, 100);
+    };
+  </script>
+</body>
+</html>
