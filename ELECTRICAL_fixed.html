@@ -1,0 +1,2209 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KIP A ELECTRICAL SIMULATOR</title>
+  <style>
+    :root {
+      --bg-canvas: #090d14;
+      --bg-panel: #0f172a;
+      --bg-panel-2: #111827;
+      --bg-card: #1e293b;
+      --border: #334155;
+      --border-soft: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #22d3ee;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #c084fc;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg-canvas); color: var(--text);
+      font-family: var(--sans); font-size: 12px;
+      user-select: none; -webkit-user-select: none;
+    }
+    .mono { font-family: var(--mono); }
+    button, input, select, textarea { font-family: inherit; color: inherit; }
+    button { cursor: pointer; border: none; background: transparent; }
+
+    /* Layout */
+    .app-shell { display: flex; flex-direction: column; width: 100vw; height: 100vh; overflow: hidden; }
+    .topbar {
+      background: var(--bg-panel); border-bottom: 1px solid var(--border);
+      padding: 6px 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
+      z-index: 30; flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand-icon {
+      width: 30px; height: 30px; border-radius: 8px;
+      background: linear-gradient(135deg, #06b6d4, #1d4ed8);
+      display: flex; align-items: center; justify-content: center;
+      border: 1px solid rgba(34, 211, 238, 0.4); flex-shrink: 0;
+    }
+    .brand h1 { font-size: 13px; font-weight: 700; color: #fff; letter-spacing: 0.2px; }
+    .brand p { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+    .badge-pill {
+      padding: 2px 6px; border-radius: 5px; font-size: 9px; font-weight: 700; font-family: var(--mono);
+      background: rgba(6, 182, 212, 0.15); color: #67e8f9; border: 1px solid rgba(6, 182, 212, 0.35);
+    }
+
+    .seg-group {
+      display: inline-flex; align-items: center; gap: 3px;
+      background: #0b1120; border: 1px solid var(--border); border-radius: 8px; padding: 2px;
+    }
+    .btn {
+      padding: 5px 9px; border-radius: 6px; font-size: 11px; font-weight: 600;
+      color: #cbd5e1; background: #1e293b; border: 1px solid #334155;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+      display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+    }
+    .btn:hover { background: #334155; color: #fff; }
+    .btn-ghost { background: transparent; border-color: transparent; }
+    .btn-ghost:hover { background: #1e293b; }
+    .btn-active-op { background: #059669 !important; color: #fff !important; border-color: #10b981 !important; }
+    .btn-active-build { background: #0891b2 !important; color: #fff !important; border-color: #22d3ee !important; }
+    .btn-active-wire { background: #d97706 !important; color: #fff !important; border-color: #f59e0b !important; }
+    .btn-danger { background: rgba(220, 38, 38, 0.22); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
+    .btn-danger:hover { background: rgba(220, 38, 38, 0.4); color: #fff; }
+    .btn-cyan { background: rgba(8, 145, 178, 0.25); border-color: rgba(34, 211, 238, 0.45); color: #a5f3fc; }
+    .btn-cyan:hover { background: rgba(8, 145, 178, 0.45); color: #fff; }
+    .btn-sm { padding: 3px 7px; font-size: 10px; }
+
+    .kpi-strip { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10.5px; }
+    .kpi-box { background: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 4px 7px; display: flex; align-items: center; gap: 4px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+    .zonebar {
+      background: #0b1120; border-bottom: 1px solid #1e293b;
+      padding: 4px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      overflow-x: auto; flex-shrink: 0; z-index: 20;
+    }
+    .zone-list { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+    /* Main Workspace */
+    .workspace { flex: 1; display: flex; position: relative; overflow: hidden; min-height: 0; }
+
+    /* Left Catalog Panel */
+    .left-panel {
+      width: 248px; min-width: 180px; max-width: 420px;
+      background: var(--bg-panel); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; position: relative; z-index: 20; flex-shrink: 0;
+    }
+    .left-panel.collapsed { display: none; }
+    .resize-handle-r {
+      position: absolute; top: 0; right: -4px; width: 8px; height: 100%;
+      cursor: ew-resize; z-index: 30; touch-action: none;
+    }
+    .resize-handle-r:hover, .resize-handle-r.active { background: rgba(34, 211, 238, 0.35); }
+
+    /* Right Inspector Panel */
+    .right-panel {
+      width: 330px; min-width: 240px; max-width: 600px;
+      background: var(--bg-panel); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; position: relative; z-index: 20; flex-shrink: 0;
+    }
+    .right-panel.collapsed { display: none; }
+    .resize-handle-l {
+      position: absolute; top: 0; left: -4px; width: 8px; height: 100%;
+      cursor: ew-resize; z-index: 30; touch-action: none;
+    }
+    .resize-handle-l:hover, .resize-handle-l.active { background: rgba(34, 211, 238, 0.35); }
+
+    .panel-head {
+      padding: 8px 10px; border-bottom: 1px solid #1e293b;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .panel-scroll { flex: 1; overflow-y: auto; padding: 10px; }
+
+    /* Canvas */
+    .canvas-wrap {
+      flex: 1; position: relative; overflow: hidden; background: var(--bg-canvas);
+      touch-action: none;
+    }
+    .cad-grid {
+      background-image:
+        linear-gradient(to right, rgba(51, 65, 85, 0.18) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(51, 65, 85, 0.18) 1px, transparent 1px),
+        linear-gradient(to right, rgba(51, 65, 85, 0.38) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(51, 65, 85, 0.38) 1px, transparent 1px);
+      background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+    }
+    #sld-svg { width: 100%; height: 100%; display: block; touch-action: none; }
+
+    /* SVG Animations & States */
+    @keyframes flowFwd { to { stroke-dashoffset: -24; } }
+    @keyframes flowRev { to { stroke-dashoffset: 24; } }
+    .flow-fwd { stroke-dasharray: 7 5; animation: flowFwd 0.7s linear infinite; }
+    .flow-rev { stroke-dasharray: 7 5; animation: flowRev 0.7s linear infinite; }
+    @keyframes faultPulse {
+      0%, 100% { opacity: 1; filter: drop-shadow(0 0 8px #ef4444); }
+      50% { opacity: 0.4; filter: drop-shadow(0 0 2px #f97316); }
+    }
+    .fault-flash { animation: faultPulse 0.65s ease-in-out infinite; }
+    .sld-node { cursor: pointer; }
+    .sld-node:hover .node-body { filter: brightness(1.18) drop-shadow(0 0 5px rgba(56, 189, 248, 0.5)); }
+    .sld-selected .node-body { stroke: #facc15 !important; stroke-width: 2.8px !important; filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.85)); }
+    .sld-cable { cursor: pointer; }
+    .sld-cable:hover { stroke-width: 5px !important; }
+    .sld-cable-selected { stroke: #facc15 !important; stroke-width: 5px !important; filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.9)); }
+    .port-dot { cursor: crosshair; }
+    .port-dot:hover { r: 7.5; fill: #facc15 !important; }
+
+    /* Floating Pills & Banners */
+    .mode-banner {
+      position: absolute; top: 8px; left: 8px; z-index: 15;
+      padding: 5px 9px; border-radius: 7px; background: rgba(15, 23, 42, 0.9);
+      border: 1px solid #334155; font-size: 10px; font-family: var(--mono); color: #cbd5e1;
+      pointer-events: none; max-width: calc(100% - 16px);
+    }
+    .float-pill {
+      position: absolute; z-index: 25; padding: 6px 10px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.95); border: 1px solid #22d3ee; color: #a5f3fc;
+      font-size: 11px; font-weight: 700; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+      display: none; align-items: center; gap: 5px;
+    }
+    .float-pill.show { display: inline-flex; }
+    #pill-left { top: 44px; left: 10px; }
+    #pill-right { top: 44px; right: 10px; }
+    #pill-minimap { bottom: 10px; right: 10px; }
+
+    /* Minimap */
+    .minimap-box {
+      position: absolute; bottom: 10px; right: 10px; z-index: 22;
+      width: 200px; height: 122px; min-width: 140px; min-height: 90px; max-width: 420px; max-height: 280px;
+      background: rgba(2, 6, 23, 0.92); border: 1px solid #334155; border-radius: 9px;
+      overflow: hidden; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column;
+    }
+    .minimap-box.collapsed { display: none; }
+    .minimap-head {
+      padding: 3px 6px; background: #0f172a; border-bottom: 1px solid #1e293b;
+      display: flex; align-items: center; justify-content: space-between; font-size: 9.5px; font-family: var(--mono); color: #94a3b8;
+    }
+    .minimap-resize {
+      position: absolute; top: 0; left: 0; width: 14px; height: 14px;
+      cursor: nwse-resize; z-index: 25; touch-action: none;
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.65) 0%, rgba(34, 211, 238, 0.65) 35%, transparent 36%);
+    }
+
+    /* Toast */
+    .toast-box {
+      position: absolute; bottom: 12px; left: 12px; z-index: 40;
+      display: flex; flex-direction: column; gap: 6px; max-width: 380px; pointer-events: none;
+    }
+    .toast {
+      padding: 7px 11px; border-radius: 8px; font-size: 11px; font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); border: 1px solid;
+    }
+    .toast-info { background: #1e293b; border-color: #06b6d4; color: #cffafe; }
+    .toast-warn { background: #451a03; border-color: #f59e0b; color: #fde68a; }
+    .toast-error { background: #450a0a; border-color: #ef4444; color: #fecaca; }
+    .toast-success { background: #022c22; border-color: #10b981; color: #a7f3d0; }
+
+    /* Inspector & Catalog Controls */
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid #1e293b; background: #0b1120; }
+    .tab-btn { padding: 8px 4px; font-size: 11px; font-weight: 700; color: #94a3b8; border-bottom: 2px solid transparent; }
+    .tab-btn.active { color: #22d3ee; border-bottom-color: #22d3ee; }
+
+    .card { background: rgba(30, 41, 59, 0.68); border: 1px solid #334155; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+    .card-dark { background: #0b1120; border: 1px solid #1e293b; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 5px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+
+    .inp {
+      width: 100%; background: #0b1120; border: 1px solid #334155; border-radius: 6px;
+      padding: 6px 8px; font-size: 11px; color: #fff; outline: none;
+    }
+    .inp:focus { border-color: #22d3ee; }
+    .lbl { display: block; font-size: 10px; color: #94a3b8; margin-bottom: 3px; font-weight: 600; }
+
+    .cat-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 6px 7px; border-radius: 7px; background: rgba(30, 41, 59, 0.78);
+      border: 1px solid #334155; margin-bottom: 4px; touch-action: none; cursor: grab;
+    }
+    .cat-item:hover { border-color: #22d3ee; background: #1e293b; }
+    .cat-item.tap-armed { border-color: #facc15; background: rgba(250, 204, 21, 0.14); }
+    .cat-plus {
+      width: 22px; height: 22px; border-radius: 5px; background: #0891b2; color: #fff;
+      font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+
+    /* Dropdown & Modal */
+    .dropdown-wrap { position: relative; }
+    .dropdown-menu {
+      position: absolute; right: 0; top: calc(100% + 5px); width: 255px;
+      background: #0f172a; border: 1px solid #334155; border-radius: 10px;
+      padding: 5px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7); z-index: 60; display: none;
+    }
+    .dropdown-menu.open { display: block; }
+    .dd-item { width: 100%; text-align: left; padding: 7px 9px; border-radius: 6px; font-size: 11px; color: #e2e8f0; display: block; }
+    .dd-item:hover { background: #1e293b; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72); z-index: 80;
+      display: none; align-items: center; justify-content: center; padding: 12px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: #0f172a; border: 1px solid #334155; border-radius: 12px;
+      width: 100%; max-width: 660px; max-height: 88vh; display: flex; flex-direction: column;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75); overflow: hidden;
+    }
+
+    /* Drag Ghost for Touch & Mouse */
+    #drag-ghost {
+      position: fixed; pointer-events: none; z-index: 99; display: none;
+      padding: 6px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.94);
+      border: 2px solid #22d3ee; color: #fff; font-family: var(--mono); font-size: 11px; font-weight: 700;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6); transform: translate(-50%, -50%);
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+
+    @media (max-width: 900px) {
+      .kpi-strip { display: none; }
+      .left-panel { position: absolute; left: 0; top: 0; bottom: 0; width: 240px; box-shadow: 10px 0 30px rgba(0,0,0,0.7); }
+      .right-panel { position: absolute; right: 0; top: 0; bottom: 0; width: 300px; box-shadow: -10px 0 30px rgba(0,0,0,0.7); }
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- TOP TOOLBAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+      </div>
+      <div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <h1>ELECTRICAL KIP A</h1>
+          <span class="badge-pill">120MW </span>
+        </div>
+        <p> Offline Simulator</p>
+      </div>
+    </div>
+
+    <!-- Mode Switch -->
+    <div class="seg-group">
+      <button id="btn-mode-op" class="btn btn-ghost btn-active-op" onclick="setAppMode('OPERATE')">⚡ OPERATE</button>
+      <button id="btn-mode-build" class="btn btn-ghost" onclick="setAppMode('BUILD')">🛠️ BUILD / EDIT</button>
+    </div>
+
+    <!-- CAD Tools -->
+    <div class="seg-group">
+      <button id="tool-SELECT" class="btn btn-ghost btn-active-build" onclick="setTool('SELECT')" title="Pilih & Geser (V)">Pilih [V]</button>
+      <button id="tool-WIRE" class="btn btn-ghost" onclick="setTool('WIRE')" title="Tarik Kabel Antar Port (W)">⚡ Kabel [W]</button>
+      <button class="btn btn-ghost" onclick="cloneSelected()" title="Duplikat Item">⧉</button>
+      <button class="btn btn-ghost" style="color:#fca5a5" onclick="deleteSelected()" title="Hapus Item (Del)">🗑</button>
+      <button class="btn btn-ghost" onclick="undo()" title="Undo (Ctrl+Z)">↶</button>
+      <button class="btn btn-ghost" onclick="redo()" title="Redo (Ctrl+Y)">↷</button>
+    </div>
+
+    <!-- KPIs -->
+    <div class="kpi-strip">
+      <div class="kpi-box"><span style="color:#94a3b8">LOAD:</span><b id="kpi-mw" style="color:#34d399">0.0 MW</b></div>
+      <div class="kpi-box"><span style="color:#94a3b8">DR 3+1:</span><b id="kpi-trains" style="color:#22d3ee">4/4</b></div>
+      <div class="kpi-box"><span style="color:#94a3b8">PUE:</span><b id="kpi-pue" style="color:#a5b4fc">1.26</b></div>
+      <button class="kpi-box" onclick="openInspectorTab('soe')">
+        <span id="kpi-alarm-dot" class="dot" style="background:#10b981"></span>
+        <span style="color:#cbd5e1">ALM:</span><b id="kpi-alarm-count" style="color:#34d399">0</b>
+      </button>
+    </div>
+
+    <!-- Faults & Templates -->
+    <div style="display:flex;align-items:center;gap:5px;">
+      <div class="dropdown-wrap">
+        <button class="btn btn-danger" onclick="toggleDropdown('fault-menu')">⚠️ Gangguan</button>
+        <div id="fault-menu" class="dropdown-menu">
+          <button class="dd-item" style="color:#fca5a5" onclick="injectFault('loss_src_a')">1. Blackout 20kV Source A (Uji Bus-Tie B→A)</button>
+          <button class="dd-item" style="color:#fdba74" onclick="injectFault('loss_src_b')">2. Blackout 20kV Source B (Uji Bus-Tie A→B)</button>
+          <button class="dd-item" style="color:#f87171" onclick="injectFault('blackout_ab')">3. Total Blackout A+B (Auto-Crank Semua Gen)</button>
+          <button class="dd-item" style="color:#fde047" onclick="injectFault('trip_mech1_tr')">4. Trip ACB-TR-MECH1 (Uji Gen Mech1 & ATS)</button>
+          <button class="dd-item" style="color:#d8b4fe" onclick="injectFault('trip_bs1_tr')">5. Trip ACB-TR-BS1 (Uji Gen BS1 & Aux ATS)</button>
+          <button class="dd-item" style="color:#f0abfc" onclick="injectFault('hall_overload')">6. Data Hall Surge Overload (Micrologic Trip)</button>
+          <div style="height:1px;background:#334155;margin:4px 0;"></div>
+          <button class="dd-item" style="color:#34d399;font-weight:700" onclick="injectFault('reset_normal')">↺ Reset Master KIP-A Normal</button>
+        </div>
+      </div>
+      <button class="btn btn-cyan" onclick="openTemplateModal()">📁 Templates (CRUD)</button>
+    </div>
+  </header>
+
+  <!-- ZONE JUMP & CAMERA BAR -->
+  <div class="zonebar">
+    <div class="zone-list">
+      <button class="btn btn-sm" onclick="toggleLeftPanel()">☰ Katalog</button>
+      <span class="mono" style="font-size:10px;color:#64748b;margin:0 3px;">ZONA:</span>
+      <button class="btn btn-sm" onclick="jumpToZone('all')">Fit All</button>
+      <button class="btn btn-sm" style="color:#fca5a5" onclick="jumpToZone('z1')">Z1: 20kV MVSB & Key</button>
+      <button class="btn btn-sm" style="color:#67e8f9" onclick="jumpToZone('z2')">Z2: RMU Ring</button>
+      <button class="btn btn-sm" style="color:#86efac" onclick="jumpToZone('z3')">Z3: 4x IT PTU</button>
+      <button class="btn btn-sm" style="color:#7dd3fc" onclick="jumpToZone('z4')">Z4: Data Hall DR 3+1</button>
+      <button class="btn btn-sm" style="color:#fde047" onclick="jumpToZone('z5')">Z5: Mech PTU + ACB</button>
+      <button class="btn btn-sm" style="color:#d8b4fe" onclick="jumpToZone('z6')">Z6: BS PTU + ACB</button>
+    </div>
+    <div class="zone-list mono">
+      <span id="zoom-label" style="font-size:10px;color:#94a3b8;margin-right:4px;">40%</span>
+      <button class="btn btn-sm" onclick="zoomBy(1.18)">+</button>
+      <button class="btn btn-sm" onclick="zoomBy(0.85)">-</button>
+      <button class="btn btn-sm" style="color:#67e8f9" onclick="toggleGrid()">Grid</button>
+    </div>
+  </div>
+
+  <!-- WORKSPACE -->
+  <div class="workspace">
+    <!-- LEFT CATALOG -->
+    <aside id="left-panel" class="left-panel">
+      <div class="panel-head">
+        <span class="mono" style="font-size:11px;font-weight:700;color:#22d3ee;">KATALOG PART</span>
+        <button class="btn btn-sm" onclick="toggleLeftPanel()" title="Minimize Katalog">◀</button>
+      </div>
+      <div style="padding:8px;border-bottom:1px solid #1e293b;">
+        <input id="palette-search" class="inp" placeholder="Cari ACB, VCB, Trafo, UPS, ATS..." oninput="renderPalette()" />
+        <div style="font-size:9.5px;color:#94a3b8;margin-top:5px;">
+           Drag item ke kanvas, atau <b>Tap item → Tap kanvas</b>, atau klik <b>+</b>.
+        </div>
+      </div>
+      <div style="padding:7px 8px;border-bottom:1px solid #1e293b;background:#0b1120;">
+        <label class="lbl" style="color:#fbbf24;">PRESET KABEL (WIRE TOOL [W])</label>
+        <select id="cable-preset" class="inp mono" style="font-size:10px;padding:4px 6px;">
+          <option value="MV300">20kV: 1x3C 300mm² Cu XLPE (480A)</option>
+          <option value="MV185">20kV: 1x3C 185mm² Cu XLPE (360A)</option>
+          <option value="LV500">400V: 4x(4x1C 500mm²) XLPE (3200A)</option>
+          <option value="LV240">400V: 2x(4x1C 240mm²) XLPE (800A)</option>
+          <option value="LV185">400V: 2x(4x1C 185mm²) XLPE (630A)</option>
+          <option value="LV160">400V: 1x4C 70mm² Aux Cable (160A)</option>
+          <option value="BUS3200">IP66 Al Busbar / Busway 3200A</option>
+        </select>
+      </div>
+      <div id="palette-list" class="panel-scroll"></div>
+      <div id="resize-left" class="resize-handle-r" title="Geser untuk ubah lebar Katalog"></div>
+    </aside>
+
+    <!-- CENTER CANVAS -->
+    <main id="canvas-wrap" class="canvas-wrap cad-grid">
+      <div id="mode-banner" class="mode-banner">
+        MODE: <b style="color:#34d399">OPERATE SCADA</b> — Tap/klik equipment atau kabel • 1 jari = Pan • 2 jari / Scroll = Zoom
+      </div>
+
+      <!-- Floating Restore Pills -->
+      <button id="pill-left" class="float-pill" onclick="toggleLeftPanel()">🧰 Katalog</button>
+      <button id="pill-right" class="float-pill" onclick="toggleRightPanel()">⚙️ Inspector</button>
+      <button id="pill-minimap" class="float-pill" onclick="toggleMinimap()">🗺️ Map</button>
+
+      <svg id="sld-svg" xmlns="http://www.w3.org/2000/svg">
+        <g id="viewport" transform="translate(16, 16) scale(0.38)">
+          <g id="layer-zones"></g>
+          <g id="layer-cables"></g>
+          <g id="layer-wire-preview"></g>
+          <g id="layer-nodes"></g>
+        </g>
+      </svg>
+
+      <div id="toast-box" class="toast-box"></div>
+
+      <!-- MINIMAP (Minimizable & Resizable) -->
+      <div id="minimap-box" class="minimap-box">
+        <div id="resize-minimap" class="minimap-resize" title="Geser sudut untuk resize Minimap"></div>
+        <div class="minimap-head">
+          <span style="padding-left:10px;">MINIMAP (KIP-A)</span>
+          <div style="display:flex;gap:3px;">
+            <button class="btn btn-sm" style="padding:1px 4px;font-size:9px;" onclick="cycleMinimapSize()" title="Ubah ukuran cepat">⤢</button>
+            <button class="btn btn-sm" style="padding:1px 5px;font-size:9px;" onclick="toggleMinimap()" title="Minimize Minimap">—</button>
+          </div>
+        </div>
+        <svg id="minimap-svg" style="width:100%;flex:1;cursor:pointer;" viewBox="0 0 4200 2200"></svg>
+      </div>
+    </main>
+
+    <!-- RIGHT INSPECTOR (Minimizable & Resizable) -->
+    <aside id="right-panel" class="right-panel">
+      <div id="resize-right" class="resize-handle-l" title="Geser untuk ubah lebar Inspector"></div>
+      <div class="panel-head">
+        <div style="min-width:0;flex:1;">
+          <span id="insp-badge" class="badge-pill">SCADA INSPECTOR</span>
+          <div id="insp-title" style="font-size:13px;font-weight:700;color:#fff;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Pilih Equipment / Kabel</div>
+          <div id="insp-sub" class="mono" style="font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Klik objek pada SLD</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:3px;flex-shrink:0;">
+          <button class="btn btn-sm" onclick="setRightWidth(270)" title="Kecil">S</button>
+          <button class="btn btn-sm" onclick="setRightWidth(350)" title="Sedang">M</button>
+          <button class="btn btn-sm" onclick="setRightWidth(460)" title="Besar">L</button>
+          <button class="btn btn-sm" onclick="toggleRightPanel()" title="Minimize Inspector">—</button>
+        </div>
+      </div>
+      <div class="tabs">
+        <button id="itab-operate" class="tab-btn active" onclick="switchInspectorTab('operate')">Operasi</button>
+        <button id="itab-edit" class="tab-btn" onclick="switchInspectorTab('edit')">Edit Detail</button>
+        <button id="itab-soe" class="tab-btn" onclick="switchInspectorTab('soe')">SOE Log</button>
+      </div>
+      <div id="insp-body" class="panel-scroll"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- TEMPLATE MANAGER CRUD MODAL -->
+<div id="tpl-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="panel-head" style="padding:12px 14px;">
+      <div>
+        <div style="font-size:14px;font-weight:700;color:#fff;">📁 Template Manager (CRUD) & JSON</div>
+        <div style="font-size:10.5px;color:#94a3b8;">Simpan, muat, perbarui, duplikat, hapus, export & import desain SLD</div>
+      </div>
+      <button class="btn btn-sm" onclick="closeTemplateModal()">✕</button>
+    </div>
+    <div class="panel-scroll" style="padding:14px;">
+      <!-- Create New Template -->
+      <div class="card">
+        <div class="mono" style="font-size:10.5px;font-weight:700;color:#22d3ee;margin-bottom:8px;">+ SIMPAN KANVAS SAAT INI SEBAGAI TEMPLATE BARU</div>
+        <div class="grid2" style="margin-bottom:6px;">
+          <div><label class="lbl">Nama Template</label><input id="tpl-name" class="inp" placeholder="Contoh: KIP-A Custom Modifikasi" /></div>
+          <div><label class="lbl">Deskripsi Singkat</label><input id="tpl-desc" class="inp" placeholder="Catatan konfigurasi..." /></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-active-op" onclick="createTemplate()">💾 Simpan Template Baru</button>
+          <button class="btn btn-cyan" onclick="exportCurrentJSON(true)">📋 Copy JSON</button>
+          <button class="btn" onclick="exportCurrentJSON(false)">⬇ Download .JSON</button>
+          <label class="btn" style="cursor:pointer;">⬆ Upload .JSON<input type="file" accept=".json" style="display:none" onchange="importJSONFile(event)" /></label>
+        </div>
+      </div>
+
+      <!-- Built-in Templates -->
+      <div class="mono" style="font-size:10px;font-weight:700;color:#94a3b8;margin:10px 0 6px;">TEMPLATE BAWAAN SISTEM</div>
+      <div id="tpl-builtin-list"></div>
+
+      <!-- User Templates -->
+      <div class="mono" style="font-size:10px;font-weight:700;color:#fbbf24;margin:12px 0 6px;">TEMPLATE TERSIMPAN ANDA (LOCALSTORAGE)</div>
+      <div id="tpl-user-list"></div>
+
+      <!-- Paste JSON Import -->
+      <div class="card-dark" style="margin-top:12px;">
+        <label class="lbl">IMPORT JSON (TEMPEL TEKS JSON)</label>
+        <textarea id="tpl-import-text" class="inp mono" rows="4" placeholder='{"nodes":[...],"cables":[...]}'></textarea>
+        <button class="btn btn-cyan" style="margin-top:6px;" onclick="applyImportJSONText()">Terapkan JSON ke Kanvas</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- FLOATING GHOST FOR TOUCH/MOUSE DRAG -->
+<div id="drag-ghost"></div>
+
+<script>
+// =========================================================================
+// 1. CATALOG (26+ IEC BLOCKS) & CABLE PRESETS
+// =========================================================================
+const CABLE_PRESETS = {
+  MV300:   { spec: '1 SET 3x1C 300mm² 20kV Cu XLPE/SWA', ampacity: 480, lengthM: 120, color: '#ef4444', style: 'solid' },
+  MV185:   { spec: '1x3C 185mm² 20kV Cu XLPE/LSZH/SWA', ampacity: 360, lengthM: 85, color: '#22d3ee', style: 'solid' },
+  LV500:   { spec: '4 SETS 4x1C 500mm² XLPE/LSZH/CU + 300 CPC', ampacity: 3200, lengthM: 40, color: '#22c55e', style: 'solid' },
+  LV240:   { spec: '2 SETS 4x1C 240mm² XLPE/LSZH/CU + 120 CPC', ampacity: 800, lengthM: 35, color: '#38bdf8', style: 'solid' },
+  LV185:   { spec: '2 SETS 4x1C 185mm² XLPE/LSZH/CU + 95 CPC', ampacity: 630, lengthM: 30, color: '#facc15', style: 'solid' },
+  LV160:   { spec: '1x4C 70mm² XLPE/LSZH/CU + 35 CPC (160A Aux)', ampacity: 160, lengthM: 25, color: '#94a3b8', style: 'solid' },
+  BUS3200: { spec: 'IP66 Al Busbar / Busway 3200A 3P+N+E', ampacity: 3200, lengthM: 25, color: '#f97316', style: 'busduct' }
+};
+
+const CATALOG = [
+  // MV 20kV
+  { cat: 'MV 20kV', type: 'SOURCE_20KV', name: '20kV Utility Source', w: 180, h: 62, color: '#ef4444', defaults: { voltage: 20000, energized: true } },
+  { cat: 'MV 20kV', type: 'VCB_20KV', name: '20kV VCB Cubicle (1250/630A)', w: 124, h: 72, color: '#ef4444', defaults: { rating: 630, closed: true, racked: 'IN', loto: false, tripped: false, esClosed: false, ir: 1.0, keyReq: '' } },
+  { cat: 'MV 20kV', type: 'BUSBAR_20KV', name: '20kV Busbar (1250A 25kA)', w: 420, h: 32, color: '#ef4444', defaults: { rating: 1250, voltage: 20000 } },
+  { cat: 'MV 20kV', type: 'RMU_3WAY', name: '20kV RMU 3-Way (SF6 630A)', w: 146, h: 74, color: '#22c55e', defaults: { rating: 630, closed: true, esClosed: false, loto: false } },
+  { cat: 'MV 20kV', type: 'CASTELL_BOX', name: 'Castell Key Exchange Box', w: 166, h: 120, color: '#facc15', defaults: {} },
+  // Gen & Conversion
+  { cat: 'Gen & Konversi', type: 'TRAFO_20_04', name: 'Trafo 20kV/400V (2500kVA)', w: 132, h: 68, color: '#22c55e', defaults: { kva: 2500, zPct: 6 } },
+  { cat: 'Gen & Konversi', type: 'GEN_DIESEL', name: 'Diesel Gen 2000kVA / 1800kW', w: 142, h: 68, color: '#f97316', defaults: { kwCap: 1800, mode: 'AUTO', running: false, cranking: false, rpm: 0 } },
+  { cat: 'Gen & Konversi', type: 'ISO_LOADBANK', name: 'Loadbank Isolator 4000A 4P', w: 112, h: 56, color: '#f97316', defaults: { rating: 4000, closed: false, loto: false } },
+  { cat: 'Gen & Konversi', type: 'LOADBANK_BUS', name: 'IP66 3200A Loadbank Busbar', w: 500, h: 28, color: '#f97316', defaults: { rating: 3200 } },
+  { cat: 'Gen & Konversi', type: 'UPS_MODULAR', name: 'Modular UPS (3x600kVA Li-Ion)', w: 158, h: 74, color: '#38bdf8', defaults: { kva: 1800, mode: 'ONLINE', soc: 98.5, onBattery: false } },
+  { cat: 'Gen & Konversi', type: 'ATS_4P', name: 'ATS 4P (630A / 400A / 160A)', w: 136, h: 66, color: '#facc15', defaults: { rating: 400, mode: 'AUTO', activeSrc: 1 } },
+  // LV Switchgear
+  { cat: 'LV Switchgear', type: 'ACB_400V', name: '400V ACB Withdrawable (Micrologic 5.0X)', w: 124, h: 66, color: '#22c55e', defaults: { rating: 4000, closed: true, racked: 'IN', loto: false, tripped: false, ir: 1.0, interlockWith: '' } },
+  { cat: 'LV Switchgear', type: 'MCCB_400V', name: '400V MCCB (Micrologic 2.2)', w: 112, h: 58, color: '#38bdf8', defaults: { rating: 160, closed: true, loto: false, tripped: false, ir: 1.0 } },
+  { cat: 'LV Switchgear', type: 'MCB_RCCB', name: 'MCB + RCCB 100mA/30mA', w: 112, h: 58, color: '#a855f7', defaults: { rating: 40, closed: true, loto: false, tripped: false } },
+  { cat: 'LV Switchgear', type: 'BUSBAR_400V', name: '400V Copper Busbar (4000A/3200A)', w: 300, h: 30, color: '#22c55e', defaults: { rating: 4000, voltage: 400 } },
+  { cat: 'LV Switchgear', type: 'SPD_TYPE1', name: 'Surge Arrester SPD Type 1', w: 96, h: 48, color: '#10b981', defaults: { rating: 100 } },
+  { cat: 'LV Switchgear', type: 'POWER_METER', name: 'Power Meter / BMS Gateway', w: 112, h: 48, color: '#06b6d4', defaults: {} },
+  // IT, Cooling & BS Loads
+  { cat: 'IT, Cooling & BS', type: 'HIRDS_CBSDS', name: 'HIRDS 3200A CBSDS (DR 3+1)', w: 540, h: 64, color: '#38bdf8', defaults: { rating: 3200 } },
+  { cat: 'IT, Cooling & BS', type: 'BUSWAY_3200A', name: '3200A / 600A In-Row Busway', w: 240, h: 30, color: '#38bdf8', defaults: { rating: 3200 } },
+  { cat: 'IT, Cooling & BS', type: 'IT_RACK_ROW', name: 'IT Rack Row (AC + LC)', w: 230, h: 72, color: '#38bdf8', defaults: { kw: 2100, pf: 0.96, running: true } },
+  { cat: 'IT, Cooling & BS', type: 'PTU_AUX_LOAD', name: 'PTU Control / BMS / DDC Load', w: 132, h: 58, color: '#94a3b8', defaults: { kw: 18, pf: 0.92, running: true } },
+  { cat: 'IT, Cooling & BS', type: 'VFD_STARTER', name: 'VFD Motor Starter (20-50Hz)', w: 132, h: 74, color: '#10b981', defaults: { kwCap: 37, hz: 46, running: true, pf: 0.89 } },
+  { cat: 'IT, Cooling & BS', type: 'LOAD_FWU', name: 'FWU Fan Wall Unit (59kW)', w: 132, h: 64, color: '#38bdf8', defaults: { kw: 59, pf: 0.90, running: true } },
+  { cat: 'IT, Cooling & BS', type: 'LOAD_HCU', name: 'HCU / CDU Cooling (30/18kW)', w: 132, h: 64, color: '#facc15', defaults: { kw: 30, pf: 0.91, running: true } },
+  { cat: 'IT, Cooling & BS', type: 'LOAD_PUMP', name: 'Chiller / CT / FW Pump', w: 132, h: 64, color: '#10b981', defaults: { kw: 55, pf: 0.88, running: true } },
+  { cat: 'IT, Cooling & BS', type: 'LOAD_MUWP_FUEL', name: 'MUWP / Fuel Oil Pump', w: 138, h: 64, color: '#a855f7', defaults: { kw: 15, pf: 0.86, running: true } },
+  { cat: 'IT, Cooling & BS', type: 'PANEL_CRAC_LTG', name: 'CRAC / Lighting Panel', w: 146, h: 64, color: '#c084fc', defaults: { kw: 145, pf: 0.92, running: true } },
+  { cat: 'IT, Cooling & BS', type: 'PANEL_ELV_NOC', name: 'ELV / NOC / SOC / MDF Panel', w: 160, h: 64, color: '#d8b4fe', defaults: { kw: 88, pf: 0.95, running: true } }
+];
+
+// =========================================================================
+// 2. APPLICATION STATE & HISTORY
+// =========================================================================
+const STORAGE_KEY = 'dayone_kip_a_templates_v2';
+let app = {
+  mode: 'OPERATE',
+  tool: 'SELECT',
+  selectedType: null,
+  selectedId: null,
+  inspectorTab: 'operate',
+  showGrid: true,
+  nodes: [],
+  cables: [],
+  zones: [],
+  castellKeys: { 'Key-101': 'BREAKER', 'Key-201': 'BREAKER', 'Key-107': 'BOX', 'Key-202': 'BOX' },
+  logs: [],
+  panX: 16, panY: 16, scale: 0.36,
+  wireStart: null,
+  armedTapType: null,
+  history: [],
+  histIdx: -1
+};
+
+function pushHistory() {
+  const snap = JSON.stringify({ nodes: app.nodes, cables: app.cables, zones: app.zones, castellKeys: app.castellKeys });
+  app.history = app.history.slice(0, app.histIdx + 1);
+  app.history.push(snap);
+  if (app.history.length > 35) app.history.shift();
+  app.histIdx = app.history.length - 1;
+}
+function undo() {
+  if (app.histIdx <= 0) return;
+  app.histIdx--;
+  const s = JSON.parse(app.history[app.histIdx]);
+  app.nodes = s.nodes; app.cables = s.cables; app.zones = s.zones || []; app.castellKeys = s.castellKeys;
+  toast('Undo berhasil.', 'info');
+  runSimulation(); renderAll();
+}
+function redo() {
+  if (app.histIdx >= app.history.length - 1) return;
+  app.histIdx++;
+  const s = JSON.parse(app.history[app.histIdx]);
+  app.nodes = s.nodes; app.cables = s.cables; app.zones = s.zones || []; app.castellKeys = s.castellKeys;
+  toast('Redo berhasil.', 'info');
+  runSimulation(); renderAll();
+}
+
+// =========================================================================
+// 3. NODE PORTS & ORTHOGONAL ROUTER
+// =========================================================================
+function getNodePorts(n) {
+  const cx = n.x + n.w / 2;
+  const ports = { in1: { x: cx, y: n.y }, out: { x: cx, y: n.y + n.h } };
+  if (n.type === 'ATS_4P' || n.type === 'RMU_3WAY') {
+    ports.in1 = { x: n.x + n.w * 0.28, y: n.y };
+    ports.in2 = { x: n.x + n.w * 0.72, y: n.y };
+  }
+  if (['BUSBAR_20KV', 'BUSBAR_400V', 'HIRDS_CBSDS', 'LOADBANK_BUS', 'BUSWAY_3200A'].includes(n.type)) {
+    ports.in1 = { x: n.x + n.w * 0.22, y: n.y };
+    ports.in2 = { x: n.x + n.w * 0.78, y: n.y };
+    ports.out = { x: cx, y: n.y + n.h };
+    ports.tieL = { x: n.x, y: n.y + n.h / 2 };
+    ports.tieR = { x: n.x + n.w, y: n.y + n.h / 2 };
+  }
+  if (n.type === 'VCB_20KV') {
+    ports.tieL = { x: n.x, y: n.y + n.h / 2 };
+    ports.tieR = { x: n.x + n.w, y: n.y + n.h / 2 };
+  }
+  return ports;
+}
+function getPortCoord(nodeId, portName) {
+  const n = app.nodes.find(x => x.id === nodeId);
+  if (!n) return { x: 0, y: 0 };
+  const p = getNodePorts(n);
+  return p[portName] || p.out || { x: n.x + n.w / 2, y: n.y + n.h / 2 };
+}
+function buildOrthogonalPath(p1, p2) {
+  const midY = (p1.y + p2.y) / 2;
+  return `M ${p1.x} ${p1.y} L ${p1.x} ${midY} L ${p2.x} ${midY} L ${p2.x} ${p2.y}`;
+}
+
+// =========================================================================
+// 4. MASTER KIP-A BUILDER (WITH COMPLETE ACB CHAINS FOR IT, MECH & BS)
+// =========================================================================
+function createMasterKipAData() {
+  const nodes = [], cables = [];
+  const addN = (id, type, label, sublabel, x, y, w, h, color, params = {}) => {
+    const cat = CATALOG.find(c => c.type === type) || {};
+    nodes.push({
+      id, type, label, sublabel, x, y, w: w || cat.w || 124, h: h || cat.h || 64,
+      color: color || cat.color || '#38bdf8',
+      params: Object.assign({}, JSON.parse(JSON.stringify(cat.defaults || {})), params),
+      live: { energized: false, voltage: 0, sourceOrigin: 'DEAD', kw: 0, kva: 0, amps: 0, loadingPct: 0 }
+    });
+  };
+  const addC = (id, fromId, fromPort, toId, toPort, presetKey, colorOverride) => {
+    const pr = CABLE_PRESETS[presetKey] || CABLE_PRESETS.LV160;
+    cables.push({
+      id, fromId, fromPort, toId, toPort,
+      spec: pr.spec, ampacity: pr.ampacity, lengthM: pr.lengthM,
+      color: colorOverride || pr.color, style: pr.style,
+      live: { energized: false, sourceOrigin: 'DEAD', voltage: 0, kw: 0, amps: 0, loadingPct: 0, vdropPct: 0, flowDir: 1 }
+    });
+  };
+
+  const zones = [
+    { id: 'z1', title: 'ZONE 1: 20kV UTILITY, MVSB-A1/B1, CASTELL KEY BOX & BIDIRECTIONAL BUS-TIE (SL-001..006)', x: 30, y: 20, w: 4100, h: 400, color: '#ef4444' },
+    { id: 'z2', title: 'ZONE 2: 20kV SF6 RMU RINGS (IT RING + MECH RING + BS RING)', x: 30, y: 440, w: 4100, h: 165, color: '#22d3ee' },
+    { id: 'z3', title: 'ZONE 3: 4x IT PTU (TR-ACB + GEN-MOD ACB + GEN-ACB + UPS ACBs + DUAL-SOURCE AUX ATS • SL-201..224)', x: 30, y: 625, w: 1720, h: 1080, color: '#22c55e' },
+    { id: 'z4', title: 'ZONE 4: DATA HALL A-DH-1SGA — DR 3+1 DISTRIBUTION (AC + LC RACKS)', x: 30, y: 1725, w: 1720, h: 370, color: '#38bdf8' },
+    { id: 'z5', title: 'ZONE 5: PTU MECHANICAL 1 & 2 (FULL TR-ACB, GEN-ACB, UPS ACBs, AUX ATS, SLP, FWU, HCU, CHWP VFD • SL-301..312)', x: 1780, y: 625, w: 1360, h: 1470, color: '#facc15' },
+    { id: 'z6', title: 'ZONE 6: PTU BUILDING SERVICES (FULL TR-ACB, GEN-ACB, AUX ATS, A-SLP-1-BS1 UPS ACBs, MUWP, CRAC, ELV • SL-401..402)', x: 3170, y: 625, w: 960, h: 1470, color: '#c084fc' }
+  ];
+
+  // --- ZONE 1: 20kV MVSB-A1 & MVSB-B1 + CASTELL KEY BOX ---
+  addN('SRC-A', 'SOURCE_20KV', '20kV SOURCE A', 'PLN / Sub B (120MW)', 520, 52, 200, 58, '#ef4444', { voltage: 20000, energized: true });
+  addN('SRC-B', 'SOURCE_20KV', '20kV SOURCE B', 'CLS / Sub A (120MW)', 2660, 52, 200, 58, '#e2e8f0', { voltage: 20000, energized: true });
+
+  addN('VCB-101', 'VCB_20KV', 'VCB 101 (IN-A)', '1250A • Key-101', 558, 134, 124, 68, '#ef4444', { rating: 1250, closed: true, keyReq: 'Key-101' });
+  addN('VCB-201', 'VCB_20KV', 'VCB 201 (IN-B)', '1250A • Key-201', 2698, 134, 124, 68, '#e2e8f0', { rating: 1250, closed: true, keyReq: 'Key-201' });
+
+  addN('MVSB-A1', 'BUSBAR_20KV', 'A-MVP-A1 (20kV MVSB-A2 • 1250A 25kA/1s)', '', 80, 228, 1360, 32, '#ef4444', { rating: 1250 });
+  addN('MVSB-B1', 'BUSBAR_20KV', 'A-MVP-B1 (20kV MVSB-B2 • 1250A 25kA/1s)', '', 1920, 228, 2080, 32, '#e2e8f0', { rating: 1250 });
+
+  addN('VCB-107', 'VCB_20KV', 'VCB 107 (TIE-A)', '1250A • Key-107', 1320, 304, 124, 68, '#facc15', { rating: 1250, closed: false, keyReq: 'Key-107' });
+  addN('KEY-BOX', 'CASTELL_BOX', 'KEY EXCHANGE BOX', 'Castell A2 ↔ B2', 1600, 272, 166, 120, '#facc15');
+  addN('VCB-202', 'VCB_20KV', 'VCB 202 (TIE-B)', '1250A • Key-202', 1920, 304, 124, 68, '#facc15', { rating: 1250, closed: false, keyReq: 'Key-202' });
+
+  // Outgoing MV VCBs
+  addN('VCB-102', 'VCB_20KV', 'VCB 102', '630A → RMU-A1', 180, 304, 118, 68, '#22c55e', { rating: 630, closed: true });
+  addN('VCB-103', 'VCB_20KV', 'VCB 103', '630A → RMU-B1', 600, 304, 118, 68, '#e879f9', { rating: 630, closed: true });
+  addN('VCB-104', 'VCB_20KV', 'VCB 104', '630A → MECH1', 1020, 304, 118, 68, '#22c55e', { rating: 630, closed: true });
+
+  addN('VCB-203', 'VCB_20KV', 'VCB 203', '630A → RMU-C1', 2140, 304, 118, 68, '#facc15', { rating: 630, closed: true });
+  addN('VCB-204', 'VCB_20KV', 'VCB 204', '630A → RMU-D1', 2400, 304, 118, 68, '#22d3ee', { rating: 630, closed: true });
+  addN('VCB-205', 'VCB_20KV', 'VCB 205', '630A → MECH2', 2740, 304, 118, 68, '#e879f9', { rating: 630, closed: true });
+  addN('VCB-206', 'VCB_20KV', 'VCB 206', '630A → BS1', 3500, 304, 118, 68, '#c084fc', { rating: 630, closed: true });
+
+  addC('C-SA', 'SRC-A', 'out', 'VCB-101', 'in1', 'MV300', '#ef4444');
+  addC('C-101', 'VCB-101', 'out', 'MVSB-A1', 'in1', 'MV300', '#ef4444');
+  addC('C-SB', 'SRC-B', 'out', 'VCB-201', 'in1', 'MV300', '#e2e8f0');
+  addC('C-201', 'VCB-201', 'out', 'MVSB-B1', 'in1', 'MV300', '#e2e8f0');
+  addC('C-107', 'MVSB-A1', 'out', 'VCB-107', 'in1', 'MV300', '#facc15');
+  addC('C-202', 'MVSB-B1', 'out', 'VCB-202', 'in1', 'MV300', '#facc15');
+  addC('C-TIE', 'VCB-107', 'tieR', 'VCB-202', 'tieL', 'MV300', '#facc15');
+
+  addC('C-102', 'MVSB-A1', 'out', 'VCB-102', 'in1', 'MV185', '#22c55e');
+  addC('C-103', 'MVSB-A1', 'out', 'VCB-103', 'in1', 'MV185', '#e879f9');
+  addC('C-104', 'MVSB-A1', 'out', 'VCB-104', 'in1', 'MV185', '#22c55e');
+  addC('C-203', 'MVSB-B1', 'out', 'VCB-203', 'in1', 'MV185', '#facc15');
+  addC('C-204', 'MVSB-B1', 'out', 'VCB-204', 'in1', 'MV185', '#22d3ee');
+  addC('C-205', 'MVSB-B1', 'out', 'VCB-205', 'in1', 'MV185', '#e879f9');
+  addC('C-206', 'MVSB-B1', 'out', 'VCB-206', 'in1', 'MV185', '#c084fc');
+
+  // --- ZONE 2: 20kV RMU RINGS ---
+  addN('RMU-A1', 'RMU_3WAY', 'A-RMU-2-A1', '630A SF6 • Train A', 160, 495, 146, 72, '#22c55e');
+  addN('RMU-B1', 'RMU_3WAY', 'A-RMU-2-B1', '630A SF6 • Train B', 580, 495, 146, 72, '#e879f9');
+  addN('RMU-C1', 'RMU_3WAY', 'A-RMU-2-C1', '630A SF6 • Train C', 1000, 495, 146, 72, '#facc15');
+  addN('RMU-D1', 'RMU_3WAY', 'A-RMU-2-D1', '630A SF6 • Train D', 1420, 495, 146, 72, '#22d3ee');
+
+  addN('RMU-MECH1', 'RMU_3WAY', 'A-RMU-1-MECH1', '630A SF6 • Mech 1', 2020, 495, 152, 72, '#22c55e');
+  addN('RMU-MECH2', 'RMU_3WAY', 'A-RMU-1-MECH2', '630A SF6 • Mech 2', 2700, 495, 152, 72, '#e879f9');
+  addN('RMU-BS1', 'RMU_3WAY', 'A-RMU-1-BS1', '630A SF6 • Bldg Svc', 3480, 495, 152, 72, '#c084fc');
+
+  addC('C-RMU-A', 'VCB-102', 'out', 'RMU-A1', 'in1', 'MV185', '#22c55e');
+  addC('C-RMU-B', 'VCB-103', 'out', 'RMU-B1', 'in1', 'MV185', '#e879f9');
+  addC('C-RMU-C', 'VCB-203', 'out', 'RMU-C1', 'in1', 'MV185', '#facc15');
+  addC('C-RMU-D', 'VCB-204', 'out', 'RMU-D1', 'in1', 'MV185', '#22d3ee');
+  addC('C-RMU-M1', 'VCB-104', 'out', 'RMU-MECH1', 'in1', 'MV185', '#22c55e');
+  addC('C-RMU-M2', 'VCB-205', 'out', 'RMU-MECH2', 'in1', 'MV185', '#e879f9');
+  addC('C-RMU-BS', 'VCB-206', 'out', 'RMU-BS1', 'in1', 'MV185', '#c084fc');
+
+  // --- ZONE 3: 4x IT POWER TRAIN UNITS (FULL ACB + DUAL-SOURCE AUX) ---
+  addN('LB-BUS', 'LOADBANK_BUS', 'IP66 ALUMINIUM BUSBAR (3200A 3P+N+E) — GENERATOR LOAD TESTING', '', 60, 660, 1660, 26, '#f97316');
+
+  const itTrains = [
+    { k: 'A', x: 60,  col: '#22c55e', rmu: 'RMU-A1' },
+    { k: 'B', x: 480, col: '#e879f9', rmu: 'RMU-B1' },
+    { k: 'C', x: 900, col: '#facc15', rmu: 'RMU-C1' },
+    { k: 'D', x: 1320,col: '#22d3ee', rmu: 'RMU-D1' }
+  ];
+
+  itTrains.forEach(tr => {
+    addN(`TR-${tr.k}`, 'TRAFO_20_04', `TR-${tr.k}1 2500kVA`, '20kV/400V Z=6%', tr.x + 10, 710, 130, 64, tr.col, { kva: 2500 });
+    addN(`GEN-${tr.k}`, 'GEN_DIESEL', `A-GEN-2-${tr.k}1`, '1800kW / 2000kVA', tr.x + 170, 710, 136, 64, '#f97316', { kwCap: 1800, mode: 'AUTO', train: tr.k });
+    addN(`ISOLB-${tr.k}`, 'ISO_LOADBANK', `ISO-LB-${tr.k}`, '4000A 4P Loadbank', tr.x + 314, 714, 86, 56, '#f97316', { rating: 4000, closed: false });
+    addN(`GMOD-${tr.k}`, 'ACB_400V', `G-MOD ACB ${tr.k}`, '4000A 4P Gen Mod', tr.x + 176, 800, 124, 60, '#f97316', { rating: 4000, closed: true });
+
+    addN(`ACBU-${tr.k}`, 'ACB_400V', `ACB-TR-${tr.k}`, '4000A 4P Micro 5.0X', tr.x + 14, 886, 124, 62, tr.col, { rating: 4000, closed: true, interlockWith: `ACBG-${tr.k}` });
+    addN(`ACBG-${tr.k}`, 'ACB_400V', `ACB-GEN-${tr.k}`, '4000A 4P Interlock', tr.x + 176, 886, 124, 62, '#f97316', { rating: 4000, closed: false, interlockWith: `ACBU-${tr.k}` });
+
+    addN(`BUS-${tr.k}`, 'BUSBAR_400V', `A-PTU-2-${tr.k}1 MAIN BUS (4000A 50kA)`, '', tr.x + 10, 976, 380, 28, tr.col, { rating: 4000 });
+
+    // UPS Stage + Bypass ACB
+    addN(`UPSIN-${tr.k}`, 'ACB_400V', `UPS-IN ACB`, '3x1250A 4P', tr.x + 14, 1030, 114, 58, tr.col, { rating: 3200, closed: true });
+    addN(`BYP-${tr.k}`, 'ACB_400V', `BYP ACB ${tr.k}`, '3200A Maint Byp', tr.x + 146, 1030, 114, 58, '#94a3b8', { rating: 3200, closed: false, interlockWith: `UPSOUT-${tr.k}` });
+    addN(`UPS-${tr.k}`, 'UPS_MODULAR', `UPS-${tr.k}1 (3x600kVA)`, '1800kVA Li-Ion', tr.x + 10, 1114, 152, 70, tr.col, { kva: 1800, soc: 98.5, mode: 'ONLINE' });
+    addN(`UPSOUT-${tr.k}`, 'ACB_400V', `UPS-OUT ACB`, '3200A 4P', tr.x + 24, 1210, 124, 58, tr.col, { rating: 3200, closed: true, interlockWith: `BYP-${tr.k}` });
+
+    // Dual-Source PTU Aux (Pre-UPS & Post-UPS -> ATS-AUX -> CTRL/BMS)
+    addN(`PREAUX-${tr.k}`, 'MCCB_400V', `PRE-AUX ${tr.k}`, '160A (Main Bus)', tr.x + 280, 1030, 106, 54, '#94a3b8', { rating: 160, closed: true });
+    addN(`POSTAUX-${tr.k}`, 'MCCB_400V', `POST-AUX ${tr.k}`, '160A (UPS Bus)', tr.x + 280, 1210, 106, 54, '#38bdf8', { rating: 160, closed: true });
+    addN(`ATSAUX-${tr.k}`, 'ATS_4P', `AUX ATS ${tr.k}`, '160A S1:Pre|S2:Post', tr.x + 266, 1300, 126, 62, '#facc15', { rating: 160, mode: 'AUTO', activeSrc: 1 });
+    addN(`CTRL-${tr.k}`, 'PTU_AUX_LOAD', `CTRL/BMS ${tr.k}`, 'DDC • Fan • Ltg', tr.x + 266, 1392, 126, 56, '#94a3b8', { kw: 18, pf: 0.92, running: true });
+
+    // 3200A UPS Bus & Outgoing ACB
+    addN(`UBUS-${tr.k}`, 'BUSBAR_400V', `UPS OUT BUS 3200A (${tr.k})`, '', tr.x + 10, 1300, 236, 28, tr.col, { rating: 3200 });
+    addN(`ACBO-${tr.k}`, 'ACB_400V', `OUT-ACB ${tr.k}`, '3200A → HIRDS', tr.x + 66, 1360, 124, 62, tr.col, { rating: 3200, closed: true });
+
+    // Cables for IT Train
+    addC(`C-TR-${tr.k}`, tr.rmu, 'out', `TR-${tr.k}`, 'in1', 'MV185', tr.col);
+    addC(`C-TU-${tr.k}`, `TR-${tr.k}`, 'out', `ACBU-${tr.k}`, 'in1', 'LV500', tr.col);
+    addC(`C-GM-${tr.k}`, `GEN-${tr.k}`, 'out', `GMOD-${tr.k}`, 'in1', 'LV500', '#f97316');
+    addC(`C-LB-${tr.k}`, `GEN-${tr.k}`, 'out', `ISOLB-${tr.k}`, 'in1', 'BUS3200', '#f97316');
+    addC(`C-LBB-${tr.k}`, `ISOLB-${tr.k}`, 'in1', 'LB-BUS', 'out', 'BUS3200', '#f97316');
+    addC(`C-GG-${tr.k}`, `GMOD-${tr.k}`, 'out', `ACBG-${tr.k}`, 'in1', 'LV500', '#f97316');
+    addC(`C-UB-${tr.k}`, `ACBU-${tr.k}`, 'out', `BUS-${tr.k}`, 'in1', 'LV500', tr.col);
+    addC(`C-GB-${tr.k}`, `ACBG-${tr.k}`, 'out', `BUS-${tr.k}`, 'in2', 'LV500', '#f97316');
+    addC(`C-BUI-${tr.k}`, `BUS-${tr.k}`, 'out', `UPSIN-${tr.k}`, 'in1', 'LV500', tr.col);
+    addC(`C-BBY-${tr.k}`, `BUS-${tr.k}`, 'out', `BYP-${tr.k}`, 'in1', 'LV500', '#94a3b8');
+    addC(`C-UIU-${tr.k}`, `UPSIN-${tr.k}`, 'out', `UPS-${tr.k}`, 'in1', 'LV500', tr.col);
+    addC(`C-UUO-${tr.k}`, `UPS-${tr.k}`, 'out', `UPSOUT-${tr.k}`, 'in1', 'LV500', tr.col);
+    addC(`C-UOB-${tr.k}`, `UPSOUT-${tr.k}`, 'out', `UBUS-${tr.k}`, 'in1', 'LV500', tr.col);
+    addC(`C-BYB-${tr.k}`, `BYP-${tr.k}`, 'out', `UBUS-${tr.k}`, 'in2', 'LV500', '#94a3b8');
+    addC(`C-UBO-${tr.k}`, `UBUS-${tr.k}`, 'out', `ACBO-${tr.k}`, 'in1', 'LV500', tr.col);
+    addC(`C-OH-${tr.k}`, `ACBO-${tr.k}`, 'out', 'HIRDS-1SGA', 'in1', 'LV500', tr.col);
+
+    // Dual-source Aux cables
+    addC(`C-PA1-${tr.k}`, `BUS-${tr.k}`, 'out', `PREAUX-${tr.k}`, 'in1', 'LV160', '#94a3b8');
+    addC(`C-PA2-${tr.k}`, `UBUS-${tr.k}`, 'out', `POSTAUX-${tr.k}`, 'in1', 'LV160', '#38bdf8');
+    addC(`C-AA1-${tr.k}`, `PREAUX-${tr.k}`, 'out', `ATSAUX-${tr.k}`, 'in1', 'LV160', '#94a3b8');
+    addC(`C-AA2-${tr.k}`, `POSTAUX-${tr.k}`, 'out', `ATSAUX-${tr.k}`, 'in2', 'LV160', '#38bdf8');
+    addC(`C-AC-${tr.k}`, `ATSAUX-${tr.k}`, 'out', `CTRL-${tr.k}`, 'in1', 'LV160', '#facc15');
+  });
+
+  // --- ZONE 4: DATA HALL A-DH-1SGA (DR 3+1) ---
+  addN('HIRDS-1SGA', 'HIRDS_CBSDS', 'HIRDS 3200A CBSDS / CABLE TRANSFER BOX (A-DH-1SGA)', 'Demarcation: BY KIP / BY OTHERS • DR 3+1 Auto-Share', 240, 1765, 1260, 64, '#38bdf8', { rating: 3200 });
+  addN('BUSWAY-AC', 'BUSWAY_3200A', '3200A BUSWAY → 600A IN-ROW (AC)', '', 280, 1865, 440, 30, '#22c55e', { rating: 3200 });
+  addN('BUSWAY-LC', 'BUSWAY_3200A', '3200A BUSWAY → 600A IN-ROW (LC)', '', 1020, 1865, 440, 30, '#22d3ee', { rating: 3200 });
+  addN('RACK-AC', 'IT_RACK_ROW', 'ROW-1 / ROW-2 (AC RACKS)', 'Air-Cooled IT Load (DR 3+1)', 370, 1935, 260, 72, '#22c55e', { kw: 2200, pf: 0.96 });
+  addN('RACK-LC', 'IT_RACK_ROW', 'ROW-3 / ROW-4 (LC RACKS)', 'Liquid-Cooled AI Racks (DR 3+1)', 1110, 1935, 260, 72, '#22d3ee', { kw: 2400, pf: 0.96 });
+
+  addC('C-HAC', 'HIRDS-1SGA', 'out', 'BUSWAY-AC', 'in1', 'BUS3200', '#22c55e');
+  addC('C-HLC', 'HIRDS-1SGA', 'out', 'BUSWAY-LC', 'in1', 'BUS3200', '#22d3ee');
+  addC('C-RAC', 'BUSWAY-AC', 'out', 'RACK-AC', 'in1', 'BUS3200', '#22c55e');
+  addC('C-RLC', 'BUSWAY-LC', 'out', 'RACK-LC', 'in1', 'BUS3200', '#22d3ee');
+
+  // --- ZONE 5: PTU MECHANICAL 1 & 2 (FULL TR-ACB, GEN-MOD ACB, GEN-ACB, UPS ACBs, DUAL AUX ATS) ---
+  const mechs = [
+    { k: 'M1', num: '1', x: 1810, col: '#22c55e', rmu: 'RMU-MECH1' },
+    { k: 'M2', num: '2', x: 2490, col: '#e879f9', rmu: 'RMU-MECH2' }
+  ];
+  mechs.forEach(m => {
+    addN(`TR-${m.k}`, 'TRAFO_20_04', `TR-MECH${m.num} 2500kVA`, '20kV/400V Z=6%', m.x + 20, 675, 138, 64, m.col, { kva: 2500 });
+    addN(`GEN-${m.k}`, 'GEN_DIESEL', `A-GEN-1-MECH${m.num}`, '1800kW / 2000kVA', m.x + 210, 675, 146, 64, '#f97316', { kwCap: 1800, mode: 'AUTO', train: m.k });
+    addN(`ISOLB-${m.k}`, 'ISO_LOADBANK', `ISO-LB-M${m.num}`, '4000A 4P LB', m.x + 372, 678, 102, 56, '#f97316', { rating: 4000, closed: false });
+
+    // Generator Module ACB (4000A 4P)
+    addN(`GMOD-${m.k}`, 'ACB_400V', `ACB-GMOD-M${m.num}`, '4000A 4P Gen Mod', m.x + 218, 765, 132, 60, '#f97316', { rating: 4000, closed: true });
+
+    // Incoming TR ACB & Incoming GEN ACB (4000A 4P Withdrawable, Micrologic 5.0X, CT 4000/5A, PM, INTERLOCKED)
+    addN(`ACBU-${m.k}`, 'ACB_400V', `ACB-TR-MECH${m.num}`, '4000A 4P Micro 5.0X', m.x + 22, 855, 136, 64, m.col, { rating: 4000, closed: true, interlockWith: `ACBG-${m.k}` });
+    addN(`ACBG-${m.k}`, 'ACB_400V', `ACB-GEN-MECH${m.num}`, '4000A 4P Interlock', m.x + 216, 855, 136, 64, '#f97316', { rating: 4000, closed: false, interlockWith: `ACBU-${m.k}` });
+
+    // 4000A Main LV Busbar
+    addN(`BUS-${m.k}`, 'BUSBAR_400V', `A-PTU-1-MECH${m.num} MAIN BUS (4000A 50kA 1s)`, '', m.x + 15, 950, 560, 28, m.col, { rating: 4000 });
+
+    // UPS Stage inside PTU MECH (UPS IN ACB -> 3x600kVA UPS -> UPS OUT ACB + BYP ACB)
+    addN(`UPSIN-${m.k}`, 'ACB_400V', `ACB-UPS-IN-M${m.num}`, '3x1250A 4P', m.x + 20, 1008, 126, 60, m.col, { rating: 3200, closed: true });
+    addN(`BYP-${m.k}`, 'ACB_400V', `ACB-BYP-M${m.num}`, '3200A Maint Byp', m.x + 170, 1008, 126, 60, '#94a3b8', { rating: 3200, closed: false, interlockWith: `UPSOUT-${m.k}` });
+    addN(`UPS-${m.k}`, 'UPS_MODULAR', `UPS-MECH${m.num} (3x600kVA)`, '1800kVA Parallel', m.x + 15, 1094, 158, 70, m.col, { kva: 1800, soc: 98.5, mode: 'ONLINE' });
+    addN(`UPSOUT-${m.k}`, 'ACB_400V', `ACB-UPS-OUT-M${m.num}`, '3200A 4P', m.x + 26, 1190, 132, 60, m.col, { rating: 3200, closed: true, interlockWith: `BYP-${m.k}` });
+
+    // Dual-Source PTU MECH Aux (Pre-UPS + Post-UPS -> ATS-AUX-MECH -> CTRL/DDC/BMS)
+    addN(`PREAUX-${m.k}`, 'MCCB_400V', `PRE-AUX M${m.num}`, '160A TPN (Main)', m.x + 340, 1008, 114, 56, '#94a3b8', { rating: 160, closed: true });
+    addN(`POSTAUX-${m.k}`, 'MCCB_400V', `POST-AUX M${m.num}`, '160A TPN (UPS)', m.x + 470, 1008, 114, 56, '#38bdf8', { rating: 160, closed: true });
+    addN(`ATSAUX-${m.k}`, 'ATS_4P', `ATS-AUX-MECH${m.num}`, '160A S1:Pre|S2:Post', m.x + 390, 1100, 142, 64, '#facc15', { rating: 160, mode: 'AUTO', activeSrc: 1 });
+    addN(`CTRL-${m.k}`, 'PTU_AUX_LOAD', `CTRL/DDC/BMS M${m.num}`, 'Control Power', m.x + 390, 1192, 142, 56, '#94a3b8', { kw: 16, pf: 0.92, running: true });
+
+    // 3200A UPS Bus -> Outgoing ACB -> A-SLP-1-MECH
+    addN(`UBUS-${m.k}`, 'BUSBAR_400V', `BUS-3200A-MECH${m.num} (UPS OUT)`, '', m.x + 15, 1280, 290, 28, m.col, { rating: 3200 });
+    addN(`ACBO-${m.k}`, 'ACB_400V', `ACB-OUT-M${m.num}`, '3200A → A-SLP', m.x + 95, 1335, 130, 60, m.col, { rating: 3200, closed: true });
+    addN(`SLP-${m.k}`, 'BUSBAR_400V', `A-SLP-1-MECH${m.num} (3200A SUB-LV)`, '', m.x + 15, 1425, 360, 30, m.col, { rating: 3200 });
+
+    // Cables for PTU MECH
+    addC(`C-TR-${m.k}`, m.rmu, 'out', `TR-${m.k}`, 'in1', 'MV185', m.col);
+    addC(`C-TU-${m.k}`, `TR-${m.k}`, 'out', `ACBU-${m.k}`, 'in1', 'LV500', m.col);
+    addC(`C-GM-${m.k}`, `GEN-${m.k}`, 'out', `GMOD-${m.k}`, 'in1', 'LV500', '#f97316');
+    addC(`C-LB-${m.k}`, `GEN-${m.k}`, 'out', `ISOLB-${m.k}`, 'in1', 'BUS3200', '#f97316');
+    addC(`C-GG-${m.k}`, `GMOD-${m.k}`, 'out', `ACBG-${m.k}`, 'in1', 'LV500', '#f97316');
+    addC(`C-UB-${m.k}`, `ACBU-${m.k}`, 'out', `BUS-${m.k}`, 'in1', 'LV500', m.col);
+    addC(`C-GB-${m.k}`, `ACBG-${m.k}`, 'out', `BUS-${m.k}`, 'in2', 'LV500', '#f97316');
+    addC(`C-BUI-${m.k}`, `BUS-${m.k}`, 'out', `UPSIN-${m.k}`, 'in1', 'LV500', m.col);
+    addC(`C-BBY-${m.k}`, `BUS-${m.k}`, 'out', `BYP-${m.k}`, 'in1', 'LV500', '#94a3b8');
+    addC(`C-UIU-${m.k}`, `UPSIN-${m.k}`, 'out', `UPS-${m.k}`, 'in1', 'LV500', m.col);
+    addC(`C-UUO-${m.k}`, `UPS-${m.k}`, 'out', `UPSOUT-${m.k}`, 'in1', 'LV500', m.col);
+    addC(`C-UOB-${m.k}`, `UPSOUT-${m.k}`, 'out', `UBUS-${m.k}`, 'in1', 'LV500', m.col);
+    addC(`C-BYB-${m.k}`, `BYP-${m.k}`, 'out', `UBUS-${m.k}`, 'in2', 'LV500', '#94a3b8');
+    addC(`C-UBO-${m.k}`, `UBUS-${m.k}`, 'out', `ACBO-${m.k}`, 'in1', 'LV500', m.col);
+    addC(`C-OSLP-${m.k}`, `ACBO-${m.k}`, 'out', `SLP-${m.k}`, 'in1', 'LV500', m.col);
+
+    // Aux Dual-Source Cables
+    addC(`C-PA1-${m.k}`, `BUS-${m.k}`, 'out', `PREAUX-${m.k}`, 'in1', 'LV160', '#94a3b8');
+    addC(`C-PA2-${m.k}`, `UBUS-${m.k}`, 'out', `POSTAUX-${m.k}`, 'in1', 'LV160', '#38bdf8');
+    addC(`C-AA1-${m.k}`, `PREAUX-${m.k}`, 'out', `ATSAUX-${m.k}`, 'in1', 'LV160', '#94a3b8');
+    addC(`C-AA2-${m.k}`, `POSTAUX-${m.k}`, 'out', `ATSAUX-${m.k}`, 'in2', 'LV160', '#38bdf8');
+    addC(`C-AC-${m.k}`, `ATSAUX-${m.k}`, 'out', `CTRL-${m.k}`, 'in1', 'LV160', '#facc15');
+  });
+
+  // Downstream Mechanical Distribution (FWU, HCU, CHWP ATS + VFDs)
+  addN('UDB-FWU', 'MCCB_400V', 'A-UDB-FWU-1SGA', '800A • ZCT 100mA', 1840, 1520, 146, 62, '#38bdf8', { rating: 800, closed: true });
+  addN('ATS-HCU', 'ATS_4P', 'A-UDB-HCU ATS', '630A 4P Dual-Feed', 2160, 1520, 148, 64, '#facc15', { rating: 630, mode: 'AUTO', activeSrc: 1 });
+  addN('ATS-CHWP', 'ATS_4P', 'A-MCC-CHWP ATS', '400A 4P Dual-Feed', 2620, 1520, 152, 64, '#10b981', { rating: 400, mode: 'AUTO', activeSrc: 1 });
+
+  addN('FWU-1', 'LOAD_FWU', 'FWU-1..4 Bank', '4x59kW (125AT)', 1840, 1650, 142, 64, '#38bdf8', { kw: 236, pf: 0.90, running: true });
+  addN('HCU-1', 'LOAD_HCU', 'HCU/CDU Bank', '4x18kW (40AT)', 2160, 1650, 142, 64, '#facc15', { kw: 72, pf: 0.91, running: true });
+  addN('VFD-CT', 'VFD_STARTER', 'VFD-CT PUMP', '37kW • 80AT', 2460, 1650, 134, 74, '#10b981', { kwCap: 37, hz: 46, running: true, pf: 0.88 });
+  addN('VFD-LCT', 'VFD_STARTER', 'VFD-LCT TOWER', '37kW • 80AT', 2625, 1650, 134, 74, '#10b981', { kwCap: 37, hz: 42, running: true, pf: 0.88 });
+  addN('VFD-FW', 'VFD_STARTER', 'VFD-FW PUMP', '55kW • 125AT', 2790, 1650, 134, 74, '#10b981', { kwCap: 55, hz: 48, running: true, pf: 0.89 });
+
+  addC('C-UFWU', 'SLP-M1', 'out', 'UDB-FWU', 'in1', 'LV240', '#38bdf8');
+  addC('C-AHCU1', 'SLP-M1', 'out', 'ATS-HCU', 'in1', 'LV185', '#22c55e');
+  addC('C-AHCU2', 'SLP-M2', 'out', 'ATS-HCU', 'in2', 'LV185', '#e879f9');
+  addC('C-ACHW1', 'SLP-M1', 'out', 'ATS-CHWP', 'in1', 'LV185', '#22c55e');
+  addC('C-ACHW2', 'SLP-M2', 'out', 'ATS-CHWP', 'in2', 'LV185', '#e879f9');
+  addC('C-FWU1', 'UDB-FWU', 'out', 'FWU-1', 'in1', 'LV160', '#38bdf8');
+  addC('C-HCU1', 'ATS-HCU', 'out', 'HCU-1', 'in1', 'LV160', '#facc15');
+  addC('C-VCT', 'ATS-CHWP', 'out', 'VFD-CT', 'in1', 'LV160', '#10b981');
+  addC('C-VLCT', 'ATS-CHWP', 'out', 'VFD-LCT', 'in1', 'LV160', '#10b981');
+  addC('C-VFW', 'ATS-CHWP', 'out', 'VFD-FW', 'in1', 'LV160', '#10b981');
+
+  // --- ZONE 6: PTU BUILDING SERVICES (SL-401 & SL-402 FULL ACB CHAIN) ---
+  const bx = 3200;
+  addN('TR-BS1', 'TRAFO_20_04', 'TR-BS1 2500kVA', '20kV/400V Z=6%', bx + 40, 675, 140, 64, '#c084fc', { kva: 2500 });
+  addN('GEN-BS1', 'GEN_DIESEL', 'A-GEN-1-BS1', '1800kW / 2000kVA', bx + 260, 675, 146, 64, '#f97316', { kwCap: 1800, mode: 'AUTO', train: 'BS1' });
+  addN('ISOLB-BS1', 'ISO_LOADBANK', 'ISO-LB-BS1', '4000A 4P LB', bx + 430, 678, 108, 56, '#f97316', { rating: 4000, closed: false });
+
+  // Generator Module ACB (4000A 4P)
+  addN('GMOD-BS1', 'ACB_400V', 'ACB-GMOD-BS1', '4000A 4P Gen Mod', bx + 266, 765, 134, 60, '#f97316', { rating: 4000, closed: true });
+
+  // Incoming TR ACB & Incoming GEN ACB (4000A 4P Withdrawable, Micrologic 5.0X, INTERLOCKED)
+  addN('ACBU-BS1', 'ACB_400V', 'ACB-TR-BS1', '4000A 4P Micro 5.0X', bx + 42, 855, 136, 64, '#c084fc', { rating: 4000, closed: true, interlockWith: 'ACBG-BS1' });
+  addN('ACBG-BS1', 'ACB_400V', 'ACB-GEN-BS1', '4000A 4P Interlock', bx + 266, 855, 136, 64, '#f97316', { rating: 4000, closed: false, interlockWith: 'ACBU-BS1' });
+
+  // Main LV Busbar A-PTU-1-BS1 (4000A 50kA 1s)
+  addN('BUS-BS1', 'BUSBAR_400V', 'A-PTU-1-BS1 MAIN BUS (4000A 50kA 1s)', '', bx + 20, 950, 860, 30, '#c084fc', { rating: 4000 });
+
+  // Non-UPS Essential Feeders from BUS-BS1
+  addN('EMDB-MUWP', 'LOAD_MUWP_FUEL', 'A-EMDB-MUWP', '160AT • Make-Up Water', bx + 20, 1060, 156, 64, '#a855f7', { kw: 30, pf: 0.86, running: true });
+  addN('EMDB-CRAC', 'PANEL_CRAC_LTG', 'A-EMDB-CRAC', '630AT • CRAC & Ltg', bx + 195, 1060, 156, 64, '#c084fc', { kw: 145, pf: 0.92, running: true });
+
+  // Feeder ACB 1250A -> A-SLP-1-BS1 (UPS Stage + Bypass ACB -> BUS-UPS-BS1 -> A-UMDB-ELV)
+  addN('ACB-SLP-BS1', 'ACB_400V', 'ACB-FEED-SLP-BS1', '1250A 4P → A-SLP', bx + 410, 1020, 146, 60, '#c084fc', { rating: 1250, closed: true });
+  addN('BUS-1250-BS1', 'BUSBAR_400V', 'A-SLP-1-BS1 (1250A BUS)', '', bx + 380, 1110, 260, 28, '#c084fc', { rating: 1250 });
+  addN('UPSIN-BS1', 'ACB_400V', 'ACB-UPS-IN-BS1', '1000A 4P', bx + 380, 1168, 124, 58, '#c084fc', { rating: 1000, closed: true });
+  addN('BYP-BS1', 'ACB_400V', 'ACB-BYP-BS1', '1000A Maint Byp', bx + 520, 1168, 124, 58, '#94a3b8', { rating: 1000, closed: false, interlockWith: 'UPSOUT-BS1' });
+  addN('UPS-BS1', 'UPS_MODULAR', 'UPS-BS1 (600kVA)', 'Essential ELV UPS', bx + 370, 1256, 154, 70, '#c084fc', { kva: 600, soc: 99.0, mode: 'ONLINE' });
+  addN('UPSOUT-BS1', 'ACB_400V', 'ACB-UPS-OUT-BS1', '1000A 4P', bx + 380, 1354, 128, 58, '#c084fc', { rating: 1000, closed: true, interlockWith: 'BYP-BS1' });
+  addN('BUS-UPS-BS1', 'BUSBAR_400V', 'BUS-UPS-BS1 (ESSENTIAL UPS)', '', bx + 380, 1442, 270, 28, '#d8b4fe', { rating: 1000 });
+  addN('UMDB-ELV', 'PANEL_ELV_NOC', 'A-UMDB-ELV / NOC', 'FCC•SOC•MDF•RPP•PLC', bx + 430, 1510, 180, 68, '#d8b4fe', { kw: 88, pf: 0.95, running: true });
+
+  // PTU BS1 Dual-Source Aux (Pre-UPS + Post-UPS -> ATS-AUX-BS1 -> CTRL/EXH/DEHUM)
+  addN('PREAUX-BS1', 'MCCB_400V', 'PRE-AUX BS1', '160A (Main Bus)', bx + 680, 1020, 114, 56, '#94a3b8', { rating: 160, closed: true });
+  addN('POSTAUX-BS1', 'MCCB_400V', 'POST-AUX BS1', '160A (UPS Bus)', bx + 680, 1430, 114, 56, '#d8b4fe', { rating: 160, closed: true });
+  addN('ATSAUX-BS1', 'ATS_4P', 'ATS-AUX-BS1', '160A S1:Pre|S2:Post', bx + 730, 1230, 142, 64, '#facc15', { rating: 160, mode: 'AUTO', activeSrc: 1 });
+  addN('CTRL-BS1', 'PTU_AUX_LOAD', 'CTRL/EXH/DEHUM', 'BS1 Control Power', bx + 730, 1325, 142, 56, '#94a3b8', { kw: 14, pf: 0.92, running: true });
+
+  // Cables for PTU BS1
+  addC('C-TR-BS1', 'RMU-BS1', 'out', 'TR-BS1', 'in1', 'MV185', '#c084fc');
+  addC('C-TU-BS1', 'TR-BS1', 'out', 'ACBU-BS1', 'in1', 'LV500', '#c084fc');
+  addC('C-GM-BS1', 'GEN-BS1', 'out', 'GMOD-BS1', 'in1', 'LV500', '#f97316');
+  addC('C-LB-BS1', 'GEN-BS1', 'out', 'ISOLB-BS1', 'in1', 'BUS3200', '#f97316');
+  addC('C-GG-BS1', 'GMOD-BS1', 'out', 'ACBG-BS1', 'in1', 'LV500', '#f97316');
+  addC('C-UB-BS1', 'ACBU-BS1', 'out', 'BUS-BS1', 'in1', 'LV500', '#c084fc');
+  addC('C-GB-BS1', 'ACBG-BS1', 'out', 'BUS-BS1', 'in2', 'LV500', '#f97316');
+  addC('C-BMUWP', 'BUS-BS1', 'out', 'EMDB-MUWP', 'in1', 'LV160', '#a855f7');
+  addC('C-BCRAC', 'BUS-BS1', 'out', 'EMDB-CRAC', 'in1', 'LV240', '#c084fc');
+  addC('C-BSLP', 'BUS-BS1', 'out', 'ACB-SLP-BS1', 'in1', 'LV240', '#c084fc');
+  addC('C-SLPB', 'ACB-SLP-BS1', 'out', 'BUS-1250-BS1', 'in1', 'LV240', '#c084fc');
+  addC('C-BSUI', 'BUS-1250-BS1', 'out', 'UPSIN-BS1', 'in1', 'LV240', '#c084fc');
+  addC('C-BSBY', 'BUS-1250-BS1', 'out', 'BYP-BS1', 'in1', 'LV240', '#94a3b8');
+  addC('C-BSUU', 'UPSIN-BS1', 'out', 'UPS-BS1', 'in1', 'LV240', '#c084fc');
+  addC('C-BSUO', 'UPS-BS1', 'out', 'UPSOUT-BS1', 'in1', 'LV240', '#c084fc');
+  addC('C-BSOB', 'UPSOUT-BS1', 'out', 'BUS-UPS-BS1', 'in1', 'LV240', '#d8b4fe');
+  addC('C-BSBB', 'BYP-BS1', 'out', 'BUS-UPS-BS1', 'in2', 'LV240', '#94a3b8');
+  addC('C-BELV', 'BUS-UPS-BS1', 'out', 'UMDB-ELV', 'in1', 'LV240', '#d8b4fe');
+
+  // BS1 Dual-Source Aux Cables
+  addC('C-PA1-BS1', 'BUS-BS1', 'out', 'PREAUX-BS1', 'in1', 'LV160', '#94a3b8');
+  addC('C-PA2-BS1', 'BUS-UPS-BS1', 'out', 'POSTAUX-BS1', 'in1', 'LV160', '#d8b4fe');
+  addC('C-AA1-BS1', 'PREAUX-BS1', 'out', 'ATSAUX-BS1', 'in1', 'LV160', '#94a3b8');
+  addC('C-AA2-BS1', 'POSTAUX-BS1', 'out', 'ATSAUX-BS1', 'in2', 'LV160', '#d8b4fe');
+  addC('C-AC-BS1', 'ATSAUX-BS1', 'out', 'CTRL-BS1', 'in1', 'LV160', '#facc15');
+
+  return {
+    nodes, cables, zones,
+    castellKeys: { 'Key-101': 'BREAKER', 'Key-201': 'BREAKER', 'Key-107': 'BOX', 'Key-202': 'BOX' }
+  };
+}
+
+// =========================================================================
+// 5. BIDIRECTIONAL GRAPH ELECTRICAL SIMULATION ENGINE
+// =========================================================================
+function calcAmps(kw, volts, pf = 0.92) {
+  if (!kw || !volts) return 0;
+  return (kw * 1000) / (1.732 * volts * pf);
+}
+
+function canNodeConduct(node) {
+  if (!node.live.energized) return false;
+  if (node.type === 'VCB_20KV' || node.type === 'ACB_400V') {
+    return node.params.closed && node.params.racked === 'IN' && !node.params.tripped && !node.params.esClosed;
+  }
+  if (['MCCB_400V', 'MCB_RCCB', 'RMU_3WAY', 'ISO_LOADBANK'].includes(node.type)) {
+    return node.params.closed && !node.params.tripped && !node.params.esClosed;
+  }
+  return true;
+}
+
+function runSimulation() {
+  const nodeMap = {};
+  app.nodes.forEach(n => {
+    nodeMap[n.id] = n;
+    n.live = { energized: false, voltage: 0, sourceOrigin: 'DEAD', kw: 0, kva: 0, amps: 0, loadingPct: 0, in1Live: false, in2Live: false, acInputLive: false, charging: false };
+  });
+  app.cables.forEach(c => {
+    c.live = { energized: false, sourceOrigin: 'DEAD', voltage: 0, kw: 0, amps: 0, loadingPct: 0, vdropPct: 0, flowDir: 1 };
+  });
+
+  // 1. Seed active AC power sources (Utility & Running Generators)
+  app.nodes.forEach(n => {
+    if (n.type === 'SOURCE_20KV' && n.params.energized) {
+      n.live.energized = true; n.live.voltage = n.params.voltage || 20000;
+      n.live.sourceOrigin = n.id.includes('B') ? 'UTILITY-B' : 'UTILITY-A';
+    }
+    if (n.type === 'GEN_DIESEL' && n.params.running) {
+      n.live.energized = true; n.live.voltage = 400; n.live.sourceOrigin = 'GENERATOR';
+    }
+  });
+
+  // Helper: True Bidirectional Fixed-Point Voltage Propagation (order-independent, port-aware)
+  const propagatePower = (maxIter = 30) => {
+    for (let iter = 0; iter < maxIter; iter++) {
+      let changed = false;
+      app.cables.forEach(c => {
+        const a = nodeMap[c.fromId], b = nodeMap[c.toId];
+        if (!a || !b) return;
+
+        const tryTransfer = (src, srcPort, dst, dstPort, dir) => {
+          if (!canNodeConduct(src)) return;
+
+          // Never backfeed into dead Utility Source or Diesel Generator
+          if (dst.type === 'SOURCE_20KV' || dst.type === 'GEN_DIESEL') return;
+
+          // Trafo direction guard: only accept MV on primary (non-out), only emit 400V on secondary (out)
+          if (src.type === 'TRAFO_20_04' && srcPort !== 'out') return;
+          if (dst.type === 'TRAFO_20_04' && dstPort === 'out') return;
+
+          // UPS direction guard:
+          // - UPS never backfeeds out of its rectifier input (in1/in2)
+          // - Downstream bus/bypass never backfeeds into UPS output port (out)
+          if (src.type === 'UPS_MODULAR' && srcPort !== 'out') return;
+          if (dst.type === 'UPS_MODULAR' && dstPort === 'out') return;
+
+          // ATS direction guard: never backfeed into ATS output port
+          if (dst.type === 'ATS_4P' && dstPort === 'out') return;
+
+          let vOut = src.live.voltage;
+          if (src.type === 'TRAFO_20_04') vOut = 400;
+          if (src.type === 'UPS_MODULAR') vOut = 400;
+
+          if (dst.type === 'ATS_4P') {
+            if (dstPort === 'in1' && !dst.live.in1Live) { dst.live.in1Live = true; changed = true; }
+            if (dstPort === 'in2' && !dst.live.in2Live) { dst.live.in2Live = true; changed = true; }
+            if (dst.params.mode === 'AUTO') {
+              if (dst.params.activeSrc === 1 && !dst.live.in1Live && dst.live.in2Live) { dst.params.activeSrc = 2; changed = true; }
+              else if (dst.params.activeSrc === 2 && !dst.live.in2Live && dst.live.in1Live) { dst.params.activeSrc = 1; changed = true; }
+            }
+            const useThis = (dst.params.activeSrc === 1 && dstPort === 'in1') || (dst.params.activeSrc === 2 && dstPort === 'in2');
+            if (useThis && !dst.live.energized) {
+              dst.live.energized = true; dst.live.voltage = vOut; dst.live.sourceOrigin = src.live.sourceOrigin;
+              c.live.energized = true; c.live.voltage = vOut; c.live.sourceOrigin = src.live.sourceOrigin; c.live.flowDir = dir;
+              changed = true;
+            } else if (useThis && !c.live.energized) {
+              c.live.energized = true; c.live.voltage = vOut; c.live.sourceOrigin = src.live.sourceOrigin; c.live.flowDir = dir;
+              changed = true;
+            }
+            return;
+          }
+
+          if (dst.type === 'UPS_MODULAR') {
+            // Only real AC (Utility / Generator) counts as UPS rectifier AC input
+            if (src.live.sourceOrigin !== 'UPS-BATTERY') {
+              if (!dst.live.acInputLive) { dst.live.acInputLive = true; changed = true; }
+              if (dst.params.mode === 'MAINT BYPASS') {
+                // Input cable is live up to UPS, but UPS inverter output stays off in Maint Bypass
+                if (!c.live.energized) {
+                  c.live.energized = true; c.live.voltage = vOut; c.live.sourceOrigin = src.live.sourceOrigin; c.live.flowDir = dir;
+                  changed = true;
+                }
+                return;
+              }
+            }
+          }
+
+          if (!dst.live.energized) {
+            dst.live.energized = true; dst.live.voltage = vOut; dst.live.sourceOrigin = src.live.sourceOrigin;
+            c.live.energized = true; c.live.voltage = vOut; c.live.sourceOrigin = src.live.sourceOrigin; c.live.flowDir = dir;
+            changed = true;
+          } else if (!c.live.energized && src.live.energized && dst.live.energized) {
+            c.live.energized = true; c.live.voltage = vOut; c.live.sourceOrigin = src.live.sourceOrigin; c.live.flowDir = dir;
+            changed = true;
+          }
+        };
+
+        // Forward A -> B
+        tryTransfer(a, c.fromPort, b, c.toPort, 1);
+        // Reverse B -> A (supports bidirectional Bus-Tie, RMU ring, and reversed user-drawn cables)
+        if (b.type !== 'ATS_4P' || c.toPort === 'out') {
+          tryTransfer(b, c.toPort, a, c.fromPort, -1);
+        }
+      });
+      if (!changed) break;
+    }
+  };
+
+  // 2A. Propagate AC power (Utility & Generator) completely FIRST, independent of cable array order
+  propagatePower(30);
+
+  // 2B. Evaluate UPS Battery Fallback ONLY AFTER full AC propagation has converged
+  let anyUpsOnBattery = false;
+  app.nodes.forEach(n => {
+    if (n.type === 'UPS_MODULAR') {
+      const soc = Number(n.params.soc) || 0;
+      n.params.soc = soc;
+      if (n.live.acInputLive && n.params.mode !== 'MAINT BYPASS') {
+        n.params.onBattery = false;
+        n.live.charging = soc < 100;
+      } else if (n.params.mode === 'MAINT BYPASS') {
+        n.params.onBattery = false;
+        n.live.charging = false;
+      } else if (soc > 0) {
+        n.params.onBattery = true;
+        n.live.charging = false;
+        n.live.energized = true;
+        n.live.voltage = 400;
+        n.live.sourceOrigin = 'UPS-BATTERY';
+        anyUpsOnBattery = true;
+      } else {
+        n.params.onBattery = false;
+        n.live.charging = false;
+      }
+    }
+  });
+
+  // 2C. Propagate downstream from any Battery-powered UPS (cannot backfeed upstream due to port guard)
+  if (anyUpsOnBattery) {
+    propagatePower(20);
+  }
+
+  // 3. Auto-Crank Generators & Interlocked Transfer (IT, MECH, BS)
+  app.nodes.forEach(g => {
+    if (g.type === 'GEN_DIESEL' && g.params.mode === 'AUTO' && g.params.train) {
+      const tr = nodeMap['TR-' + g.params.train];
+      const acbU = nodeMap['ACBU-' + g.params.train];
+      const acbG = nodeMap['ACBG-' + g.params.train];
+      const utilHealthy = tr && tr.live.energized && acbU && !acbU.params.tripped;
+      if (!utilHealthy && !g.params.running && !g.params.cranking) {
+        startGenCrank(g.id);
+      } else if (utilHealthy && g.params.running) {
+        g.params.running = false; g.params.rpm = 0;
+        if (acbG) acbG.params.closed = false;
+        if (acbU && !acbU.params.loto && !acbU.params.tripped) acbU.params.closed = true;
+        addLog('INFO', `[ATS] Utility pulih (${g.params.train}). ${g.label} stop & ACB-TR CLOSED.`);
+      }
+    }
+  });
+
+  // 4. Leaf Loads kW
+  const leafTypes = ['VFD_STARTER', 'IT_RACK_ROW', 'PTU_AUX_LOAD', 'LOAD_FWU', 'LOAD_HCU', 'LOAD_PUMP', 'LOAD_MUWP_FUEL', 'PANEL_CRAC_LTG', 'PANEL_ELV_NOC'];
+  app.nodes.forEach(n => {
+    if (!n.live.energized) return;
+    if (n.type === 'VFD_STARTER') {
+      if (n.params.running) n.live.kw = +(n.params.kwCap * Math.pow((n.params.hz || 50) / 50, 3)).toFixed(1);
+    } else if (leafTypes.includes(n.type)) {
+      if (n.params.running !== false) n.live.kw = n.params.kw || 0;
+    } else if (n.params.kw > 0) {
+      n.live.kw = n.params.kw;
+    }
+  });
+
+  // 5. Upstream Load Aggregation (respecting flowDir so Bus-Tie & reversed cables carry load properly)
+  const upstreamCables = {};
+  app.cables.forEach(c => {
+    if (!c.live.energized) return;
+    const dstId = c.live.flowDir === 1 ? c.toId : c.fromId;
+    if (!upstreamCables[dstId]) upstreamCables[dstId] = [];
+    upstreamCables[dstId].push(c);
+  });
+
+  for (let step = 0; step < 24; step++) {
+    const sumMap = {};
+    app.nodes.forEach(n => {
+      if (!n.live.energized || n.live.kw <= 0) return;
+      // If UPS is running on battery, its load comes from internal battery, not upstream AC cable
+      if (n.type === 'UPS_MODULAR' && n.params.onBattery) return;
+      const incs = upstreamCables[n.id] || [];
+      if (!incs.length) return;
+      const share = n.live.kw / incs.length;
+      incs.forEach(c => {
+        c.live.kw = share;
+        const srcId = c.live.flowDir === 1 ? c.fromId : c.toId;
+        sumMap[srcId] = (sumMap[srcId] || 0) + share;
+      });
+    });
+    Object.keys(sumMap).forEach(nid => {
+      const nd = nodeMap[nid];
+      if (nd && !leafTypes.includes(nd.type)) nd.live.kw = sumMap[nid];
+    });
+  }
+
+  // 6. Amps, Loading %, Voltage Drop & Micrologic Trip
+  app.nodes.forEach(n => {
+    const pf = n.params.pf || 0.92;
+    n.live.kva = n.live.kw / pf;
+    n.live.amps = calcAmps(n.live.kw, n.live.voltage, pf);
+    const capA = n.params.rating || (n.params.kva ? (n.params.kva * 1000) / (1.732 * (n.live.voltage || 400)) : 0);
+    n.live.loadingPct = capA > 0 ? (n.live.amps / capA) * 100 : 0;
+
+    if (['ACB_400V', 'VCB_20KV', 'MCCB_400V'].includes(n.type) && n.params.closed && !n.params.tripped) {
+      const pickup = (n.params.rating || 1000) * (n.params.ir || 1.0) * 1.15;
+      if (n.live.amps > pickup) {
+        n.params.tripped = true; n.params.closed = false;
+        addLog('ALARM', `[MICROLOGIC TRIP] ${n.label} Overload (${n.live.amps.toFixed(0)}A > ${pickup.toFixed(0)}A)`);
+        toast(`TRIP! ${n.label} Overload (${n.live.amps.toFixed(0)}A)`, 'error');
+      }
+    }
+  });
+
+  app.cables.forEach(c => {
+    if (!c.live.energized) return;
+    c.live.amps = calcAmps(c.live.kw, c.live.voltage, 0.92);
+    c.live.loadingPct = c.ampacity > 0 ? (c.live.amps / c.ampacity) * 100 : 0;
+    c.live.vdropPct = c.live.voltage > 0 ? +((1.732 * c.live.amps * (c.lengthM / 1000) * 0.08) / c.live.voltage * 100).toFixed(2) : 0;
+  });
+
+  // 7. KPIs
+  let itKw = 0, otherKw = 0;
+  app.nodes.forEach(n => {
+    if (!n.live.energized) return;
+    if (n.type === 'IT_RACK_ROW') itKw += n.live.kw;
+    else if (leafTypes.includes(n.type)) otherKw += n.live.kw;
+  });
+  const okTrains = ['A', 'B', 'C', 'D'].filter(k => nodeMap['ACBO-' + k] && nodeMap['ACBO-' + k].live.energized && nodeMap['ACBO-' + k].params.closed).length;
+  document.getElementById('kpi-mw').textContent = (((itKw + otherKw) * 6) / 1000).toFixed(1) + ' MW';
+  document.getElementById('kpi-trains').textContent = `${okTrains}/4`;
+  document.getElementById('kpi-pue').textContent = itKw > 0 ? ((itKw + otherKw) / itKw).toFixed(2) : '1.00';
+}
+
+function startGenCrank(genId) {
+  const g = app.nodes.find(x => x.id === genId);
+  if (!g || g.params.running || g.params.cranking) return;
+  g.params.cranking = true;
+  addLog('WARN', `[${g.label}] Auto-Crank dimulai (3 detik)...`);
+  toast(`${g.label} Auto-Cranking...`, 'warn');
+  let step = 0;
+  const t = setInterval(() => {
+    step++;
+    g.params.rpm = step * 500;
+    if (step >= 3) {
+      clearInterval(t);
+      g.params.cranking = false; g.params.running = true; g.params.rpm = 1500;
+      if (g.params.train) {
+        const acbU = app.nodes.find(x => x.id === 'ACBU-' + g.params.train);
+        const acbG = app.nodes.find(x => x.id === 'ACBG-' + g.params.train);
+        if (acbU) acbU.params.closed = false;
+        if (acbG && !acbG.params.loto && !acbG.params.tripped) acbG.params.closed = true;
+      }
+      addLog('INFO', `[${g.label}] Stabil 1500 RPM / 400V. Interlock: TR-ACB OPEN → GEN-ACB CLOSED!`);
+      runSimulation(); renderAll();
+    }
+  }, 1000);
+}
+
+let tickCounter = 0;
+setInterval(() => {
+  tickCounter++;
+  if (tickCounter % 2 === 0) {
+    app.nodes.forEach(n => {
+      if (n.type === 'UPS_MODULAR') {
+        const soc = Number(n.params.soc) || 0;
+        if (n.params.onBattery && soc > 0) {
+          n.params.soc = Math.max(0, +(soc - 0.2).toFixed(1));
+        } else if (n.live && n.live.acInputLive && n.params.mode !== 'MAINT BYPASS' && soc < 100) {
+          n.params.soc = Math.min(100, +(soc + 0.2).toFixed(1));
+        }
+      }
+    });
+  }
+  runSimulation();
+  renderCanvas();
+  if (app.selectedId && app.inspectorTab === 'operate') renderInspector();
+}, 500);
+
+// =========================================================================
+// 6. CASTELL KEY INTERLOCK
+// =========================================================================
+function toggleCastellKey(keyName) {
+  const k = app.castellKeys;
+  const vcbId = { 'Key-101': 'VCB-101', 'Key-201': 'VCB-201', 'Key-107': 'VCB-107', 'Key-202': 'VCB-202' }[keyName];
+  const vcb = app.nodes.find(x => x.id === vcbId);
+  if (k[keyName] === 'BREAKER') {
+    if (vcb && vcb.params.closed) {
+      toast(`INTERLOCK: Buka ${vcbId} sebelum mencabut ${keyName}!`, 'error');
+      return;
+    }
+    k[keyName] = 'BOX';
+    addLog('INFO', `[KEY BOX] ${keyName} dimasukkan ke Castell Box.`);
+  } else {
+    if ((keyName === 'Key-107' || keyName === 'Key-202') && k['Key-101'] !== 'BOX' && k['Key-201'] !== 'BOX') {
+      toast('INTERLOCK TERKUNCI: Masukkan Key-101 atau Key-201 ke Box terlebih dahulu! (Cegah Paralel Source A & B)', 'error');
+      return;
+    }
+    if ((keyName === 'Key-101' || keyName === 'Key-201') && (k['Key-107'] !== 'BOX' || k['Key-202'] !== 'BOX')) {
+      toast('INTERLOCK TERKUNCI: Kembalikan Key-107 & Key-202 ke Box terlebih dahulu!', 'error');
+      return;
+    }
+    k[keyName] = 'BREAKER';
+    addLog('INFO', `[KEY BOX] ${keyName} dipasang ke ${vcbId}.`);
+  }
+  pushHistory(); runSimulation(); renderAll();
+}
+
+// =========================================================================
+// 7. SVG RENDERER (WITH CLEAR IEC ACB SYMBOL & INTERLOCK BADGE)
+// =========================================================================
+function renderAll() { renderCanvas(); renderMinimap(); renderInspector(); }
+
+function setSvgLayerHtml(elId, html) {
+  const el = document.getElementById(elId);
+  if (el && el._lastHtml !== html) {
+    el.innerHTML = html;
+    el._lastHtml = html;
+  }
+}
+
+function renderCanvas() {
+  const zonesHtml = app.zones.map(z => `
+    <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="12" fill="rgba(15,23,42,0.42)" stroke="${z.color}" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="10 6" />
+    <text x="${z.x + 14}" y="${z.y + 20}" fill="${z.color}" font-size="12.5" font-weight="700" font-family="monospace">${z.title}</text>
+  `).join('');
+  setSvgLayerHtml('layer-zones', zonesHtml);
+
+  const cablesHtml = app.cables.map(c => {
+    const p1 = getPortCoord(c.fromId, c.fromPort);
+    const p2 = getPortCoord(c.toId, c.toPort);
+    const d = buildOrthogonalPath(p1, p2);
+    const sel = app.selectedType === 'CABLE' && app.selectedId === c.id ? 'sld-cable-selected' : '';
+    const stroke = c.live.energized ? (c.live.sourceOrigin === 'GENERATOR' ? '#f97316' : (c.live.sourceOrigin === 'UPS-BATTERY' ? '#facc15' : c.color)) : '#334155';
+    const sw = c.style === 'busduct' ? 5 : 3;
+    const flow = c.live.energized && c.live.kw > 0 ? (c.live.flowDir === -1 ? 'flow-rev' : 'flow-fwd') : '';
+    return `
+      <g onclick="selectItem('CABLE','${c.id}',event)">
+        <path d="${d}" fill="none" stroke="transparent" stroke-width="14" class="sld-cable" />
+        <path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" class="sld-cable ${sel} ${flow}" />
+      </g>`;
+  }).join('');
+  setSvgLayerHtml('layer-cables', cablesHtml);
+
+  const showPorts = app.tool === 'WIRE' || app.mode === 'BUILD';
+  const nodesHtml = app.nodes.map(n => {
+    const sel = app.selectedType === 'NODE' && app.selectedId === n.id ? 'sld-selected' : '';
+    const flash = n.params.tripped ? 'fault-flash' : '';
+    const borderCol = n.params.tripped ? '#ef4444' : (n.live.energized ? n.color : '#475569');
+    const isBus = ['BUSBAR_20KV', 'BUSBAR_400V', 'LOADBANK_BUS', 'BUSWAY_3200A'].includes(n.type);
+    const bg = n.params.tripped ? '#450a0a' : (isBus ? (n.live.energized ? '#1e293b' : '#0f172a') : '#111827');
+
+    let statusText = n.live.energized ? `${n.live.amps.toFixed(0)}A • ${n.live.kw.toFixed(0)}kW` : 'DEAD';
+    let statusCol = n.params.tripped ? '#fca5a5' : (n.live.energized ? '#34d399' : '#64748b');
+    let acbIcon = '';
+    if (['VCB_20KV', 'ACB_400V', 'MCCB_400V', 'MCB_RCCB', 'ISO_LOADBANK'].includes(n.type)) {
+      statusText = n.params.tripped ? 'TRIPPED!' : (n.params.closed ? `ON • ${n.live.amps.toFixed(0)}A` : 'OPEN');
+      if (n.params.loto) statusText += ' 🔒';
+      if (n.params.esClosed) statusText = 'EARTHED';
+      const ledCol = n.params.tripped ? '#ef4444' : (n.params.closed ? '#10b981' : '#64748b');
+      const lockBadge = n.params.interlockWith ? `<text x="${n.x + n.w - 36}" y="${n.y + 15}" fill="#facc15" font-size="9" font-weight="700" font-family="monospace">🔒ILK</text>` : '';
+      acbIcon = `<circle cx="${n.x + n.w - 11}" cy="${n.y + 12}" r="4.5" fill="${ledCol}" />${lockBadge}`;
+    } else if (n.type === 'GEN_DIESEL') {
+      statusText = n.params.cranking ? 'CRANKING...' : (n.params.running ? `RUN 50Hz • ${n.live.kw.toFixed(0)}kW` : 'STANDBY');
+    } else if (n.type === 'UPS_MODULAR') {
+      if (n.params.mode === 'MAINT BYPASS') {
+        statusText = `BYPASS • ${n.params.soc}%`;
+        statusCol = '#94a3b8';
+      } else if (n.params.onBattery) {
+        statusText = `⚡BAT • ${n.params.soc}%`;
+        statusCol = '#facc15';
+      } else if (n.live.charging) {
+        statusText = `🔌CHG • ${n.params.soc}%`;
+        statusCol = '#22d3ee';
+      } else if (n.live.acInputLive) {
+        statusText = `ONLINE • ${n.params.soc}%`;
+        statusCol = '#34d399';
+      } else {
+        statusText = `DEAD • ${n.params.soc}%`;
+        statusCol = '#64748b';
+      }
+    } else if (n.type === 'VFD_STARTER') {
+      statusText = n.params.running && n.live.energized ? `${n.params.hz}Hz • ${n.live.kw}kW` : 'STOP';
+    } else if (n.type === 'ATS_4P') {
+      statusText = `SRC ${n.params.activeSrc} • ${n.live.amps.toFixed(0)}A`;
+    } else if (n.type === 'CASTELL_BOX') {
+      statusText = `101:${app.castellKeys['Key-101']==='BOX'?'🔑':'🔒'} 107:${app.castellKeys['Key-107']==='BOX'?'🔑':'🔒'}`;
+    }
+
+    const ports = getNodePorts(n);
+    const portDots = showPorts ? Object.entries(ports).map(([pname, pt]) => `
+      <circle cx="${pt.x}" cy="${pt.y}" r="5.5" fill="#06b6d4" stroke="#090d14" stroke-width="1.5" class="port-dot"
+        onpointerdown="event.stopPropagation()" onclick="onPortClick('${n.id}','${pname}',event)" />
+    `).join('') : '';
+
+    return `
+      <g class="sld-node ${sel} ${flash}" data-id="${n.id}" onpointerdown="onNodePointerDown('${n.id}',event)" onclick="selectItem('NODE','${n.id}',event)">
+        <rect class="node-body" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="7" fill="${bg}" stroke="${borderCol}" stroke-width="${n.live.energized ? 2 : 1.5}" />
+        ${acbIcon}
+        <text x="${n.x + 8}" y="${n.y + 17}" fill="#f8fafc" font-size="10.5" font-weight="700" font-family="monospace">${n.label}</text>
+        ${n.h >= 46 ? `<text x="${n.x + 8}" y="${n.y + 31}" fill="#94a3b8" font-size="9" font-family="monospace">${n.sublabel || ''}</text>` : ''}
+        ${n.h >= 54 ? `<text x="${n.x + 8}" y="${n.y + n.h - 9}" fill="${statusCol}" font-size="9.5" font-weight="700" font-family="monospace">${statusText}</text>` : ''}
+        ${portDots}
+      </g>`;
+  }).join('');
+  setSvgLayerHtml('layer-nodes', nodesHtml);
+}
+
+function renderMinimap() {
+  const mm = document.getElementById('minimap-svg');
+  if (!mm) return;
+  mm.innerHTML = app.zones.map(z => `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" fill="none" stroke="${z.color}" stroke-width="16" stroke-opacity="0.5"/>`).join('') +
+    app.nodes.map(n => `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="${n.live.energized ? n.color : '#475569'}" />`).join('');
+}
+
+// =========================================================================
+// 8. INSPECTOR (OPERATE, EDIT DETAIL + INTERLOCK PAIR, SOE LOG)
+// =========================================================================
+function switchInspectorTab(tab) {
+  app.inspectorTab = tab;
+  ['operate', 'edit', 'soe'].forEach(t => document.getElementById('itab-' + t).classList.toggle('active', t === tab));
+  renderInspector();
+}
+function openInspectorTab(tab) {
+  document.getElementById('right-panel').classList.remove('collapsed');
+  document.getElementById('pill-right').classList.remove('show');
+  switchInspectorTab(tab);
+}
+
+function renderInspector() {
+  const body = document.getElementById('insp-body');
+  if (app.inspectorTab === 'soe') {
+    body.innerHTML = `
+      <div class="row" style="margin-bottom:8px;">
+        <b style="color:#cbd5e1">Sequence of Events (${app.logs.length})</b>
+        <button class="btn btn-sm btn-active-op" onclick="ackAlarms()">Ack All</button>
+      </div>
+      <div class="mono" style="font-size:10px;display:flex;flex-direction:column;gap:4px;">
+        ${app.logs.map(l => `<div style="padding:5px 7px;border-radius:6px;background:#0b1120;border:1px solid #1e293b;"><span style="color:#64748b">[${l.ts}]</span> <b style="color:${l.level==='ALARM'?'#f87171':l.level==='WARN'?'#fbbf24':'#22d3ee'}">${l.level}</b> ${l.msg}</div>`).join('')}
+      </div>`;
+    return;
+  }
+
+  if (!app.selectedId) {
+    body.innerHTML = `<div style="text-align:center;padding:30px 10px;color:#64748b;">Klik/tap equipment atau kabel pada SLD untuk operasi & edit detail.</div>`;
+    return;
+  }
+
+  if (app.selectedType === 'CABLE') {
+    const c = app.cables.find(x => x.id === app.selectedId);
+    if (!c) return;
+    document.getElementById('insp-badge').textContent = 'CABLE / BUSDUCT';
+    document.getElementById('insp-title').textContent = c.id;
+    document.getElementById('insp-sub').textContent = `${c.fromId} ↔ ${c.toId}`;
+
+    if (app.inspectorTab === 'operate') {
+      body.innerHTML = `
+        <div class="card mono">
+          <div class="row"><span style="color:#94a3b8">Status</span><b style="color:${c.live.energized?'#34d399':'#64748b'}">${c.live.energized ? 'LIVE ('+c.live.sourceOrigin+')' : 'DEAD'}</b></div>
+          <div class="row"><span style="color:#94a3b8">Arah Aliran</span><b>${c.live.flowDir === -1 ? 'REVERSE (B → A)' : 'FORWARD (A → B)'}</b></div>
+          <div class="row"><span style="color:#94a3b8">Tegangan</span><b>${c.live.voltage} V</b></div>
+          <div class="row"><span style="color:#94a3b8">Arus Live</span><b style="color:#22d3ee">${c.live.amps.toFixed(1)} A</b></div>
+          <div class="row"><span style="color:#94a3b8">Thermal Load</span><b style="color:${c.live.loadingPct>90?'#f87171':'#fbbf24'}">${c.live.loadingPct.toFixed(1)} %</b></div>
+          <div class="row"><span style="color:#94a3b8">Voltage Drop</span><b>${c.live.vdropPct} %</b></div>
+          <div style="font-size:10px;color:#94a3b8;padding-top:6px;border-top:1px solid #334155;">${c.spec}</div>
+        </div>
+        <button class="btn btn-danger" style="width:100%;justify-content:center;" onclick="deleteSelected()">🗑 Hapus Kabel Ini</button>`;
+    } else {
+      body.innerHTML = `
+        <form onsubmit="saveCableEdit(event,'${c.id}')" style="display:flex;flex-direction:column;gap:8px;">
+          <div><label class="lbl">Spesifikasi Kabel</label><input id="ec-spec" class="inp mono" value="${c.spec}"/></div>
+          <div class="grid2">
+            <div><label class="lbl">Ampacity (A)</label><input id="ec-amp" type="number" class="inp mono" value="${c.ampacity}"/></div>
+            <div><label class="lbl">Panjang (m)</label><input id="ec-len" type="number" class="inp mono" value="${c.lengthM}"/></div>
+          </div>
+          <div class="grid2">
+            <div><label class="lbl">Warna</label><input id="ec-col" type="color" class="inp" style="height:32px;padding:2px;" value="${c.color}"/></div>
+            <div><label class="lbl">Tipe</label><select id="ec-style" class="inp"><option value="solid" ${c.style==='solid'?'selected':''}>Kabel Solid</option><option value="busduct" ${c.style==='busduct'?'selected':''}>Busduct Tebal</option></select></div>
+          </div>
+          <button type="submit" class="btn btn-active-build" style="justify-content:center;">Simpan Kabel</button>
+        </form>`;
+    }
+    return;
+  }
+
+  const n = app.nodes.find(x => x.id === app.selectedId);
+  if (!n) return;
+  document.getElementById('insp-badge').textContent = n.type;
+  document.getElementById('insp-title').textContent = n.label;
+  document.getElementById('insp-sub').textContent = `${n.id} • ${n.sublabel || ''}`;
+
+  if (app.inspectorTab === 'edit') {
+    body.innerHTML = `
+      <form onsubmit="saveNodeEdit(event,'${n.id}')" style="display:flex;flex-direction:column;gap:8px;">
+        <div><label class="lbl">Label Equipment</label><input id="en-label" class="inp mono" value="${n.label}"/></div>
+        <div><label class="lbl">Sub-label / Spesifikasi</label><input id="en-sub" class="inp mono" value="${n.sublabel || ''}"/></div>
+        <div class="grid2">
+          <div><label class="lbl">Rating (A)</label><input id="en-rating" type="number" class="inp mono" value="${n.params.rating || 0}"/></div>
+          <div><label class="lbl">Beban (kW)</label><input id="en-kw" type="number" step="0.5" class="inp mono" value="${n.params.kw || n.params.kwCap || 0}"/></div>
+        </div>
+        <div class="grid2">
+          <div><label class="lbl">Pickup Ir (xIn)</label><input id="en-ir" type="number" step="0.05" class="inp mono" value="${n.params.ir || 1.0}"/></div>
+          <div><label class="lbl">Interlock Pair ID</label><input id="en-ilk" class="inp mono" placeholder="Contoh: ACBG-M1" value="${n.params.interlockWith || ''}"/></div>
+        </div>
+        <div><label class="lbl">Warna</label><input id="en-col" type="color" class="inp" style="height:32px;padding:2px;" value="${n.color}"/></div>
+        <button type="submit" class="btn btn-active-build" style="justify-content:center;">Simpan Perubahan</button>
+        <button type="button" class="btn btn-danger" style="justify-content:center;" onclick="deleteSelected()">🗑 Hapus Equipment</button>
+      </form>`;
+    return;
+  }
+
+  let ctrl = '';
+  if (n.type === 'SOURCE_20KV') {
+    ctrl = `<button class="btn ${n.params.energized?'btn-danger':'btn-active-op'}" style="width:100%;justify-content:center;" onclick="opToggleSource('${n.id}')">${n.params.energized?'Simulasikan Blackout 20kV':'Pulihkan 20kV Supply'}</button>`;
+  } else if (n.type === 'CASTELL_BOX') {
+    ctrl = ['Key-101', 'Key-107', 'Key-202', 'Key-201'].map(kn => `
+      <button class="btn mono" style="width:100%;justify-content:space-between;margin-bottom:5px;border-color:${app.castellKeys[kn]==='BOX'?'#10b981':'#f59e0b'};color:${app.castellKeys[kn]==='BOX'?'#6ee7b7':'#fde68a'}" onclick="toggleCastellKey('${kn}')">
+        <span>${kn}</span><span>${app.castellKeys[kn]==='BOX'?'🔑 DI BOX (Ambil)':'🔒 DI BREAKER (Cabut)'}</span>
+      </button>`).join('');
+  } else if (['VCB_20KV', 'ACB_400V', 'MCCB_400V', 'MCB_RCCB', 'RMU_3WAY', 'ISO_LOADBANK'].includes(n.type)) {
+    ctrl = `
+      ${n.params.interlockWith ? `<div style="font-size:10px;color:#fde047;margin-bottom:6px;padding:4px 6px;border-radius:6px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);">🔒 Interlocked dengan: <b>${n.params.interlockWith}</b></div>` : ''}
+      <div class="grid2" style="margin-bottom:6px;">
+        <button class="btn btn-active-op" style="justify-content:center;" onclick="opBreaker('${n.id}',true)">CLOSE (ON)</button>
+        <button class="btn btn-danger" style="justify-content:center;" onclick="opBreaker('${n.id}',false)">OPEN (OFF)</button>
+      </div>
+      ${n.params.tripped ? `<button class="btn btn-active-wire" style="width:100%;justify-content:center;margin-bottom:6px;" onclick="opResetTrip('${n.id}')">RESET TRIP RELAY</button>` : ''}
+      ${(n.type==='VCB_20KV'||n.type==='ACB_400V') ? `<div class="grid3" style="margin-bottom:6px;">${['IN','TEST','OUT'].map(p=>`<button class="btn btn-sm mono ${n.params.racked===p?'btn-active-build':''}" style="justify-content:center;" onclick="opRack('${n.id}','${p}')">RACK-${p}</button>`).join('')}</div>` : ''}
+      ${(n.type==='VCB_20KV'||n.type==='RMU_3WAY') ? `<button class="btn" style="width:100%;justify-content:center;margin-bottom:6px;border-color:${n.params.esClosed?'#f59e0b':'#334155'}" onclick="opEarthSwitch('${n.id}')">Earth Switch: ${n.params.esClosed?'CLOSED (GROUNDED)':'OPEN'}</button>` : ''}
+      <button class="btn" style="width:100%;justify-content:center;background:${n.params.loto?'#f59e0b':'#1e293b'};color:${n.params.loto?'#090d14':'#e2e8f0'}" onclick="opLoto('${n.id}')">${n.params.loto?'🔒 LOTO TERKUNCI (Buka)':'🔓 Pasang LOTO Padlock'}</button>`;
+  } else if (n.type === 'GEN_DIESEL') {
+    ctrl = `
+      <div class="grid2" style="margin-bottom:6px;">
+        <button class="btn btn-active-op" style="justify-content:center;" onclick="opGen('${n.id}',true)">START GEN</button>
+        <button class="btn btn-danger" style="justify-content:center;" onclick="opGen('${n.id}',false)">STOP GEN</button>
+      </div>
+      <div class="grid2">
+        <button class="btn btn-sm ${n.params.mode==='AUTO'?'btn-active-build':''}" style="justify-content:center;" onclick="opGenMode('${n.id}','AUTO')">AUTO</button>
+        <button class="btn btn-sm ${n.params.mode==='MANUAL'?'btn-active-build':''}" style="justify-content:center;" onclick="opGenMode('${n.id}','MANUAL')">MANUAL</button>
+      </div>`;
+  } else if (n.type === 'VFD_STARTER') {
+    ctrl = `
+      <div class="grid2" style="margin-bottom:8px;">
+        <button class="btn btn-active-op" style="justify-content:center;" onclick="opVfdRun('${n.id}',true)">RUN</button>
+        <button class="btn btn-danger" style="justify-content:center;" onclick="opVfdRun('${n.id}',false)">STOP</button>
+      </div>
+      <div class="row"><span style="color:#94a3b8">Frekuensi VFD</span><b class="mono" style="color:#22d3ee">${n.params.hz} Hz</b></div>
+      <input type="range" min="20" max="50" value="${n.params.hz}" oninput="opVfdHz('${n.id}',this.value)" style="width:100%;" />`;
+  } else if (n.type === 'ATS_4P') {
+    ctrl = `
+      <div class="row" style="font-size:10px;color:#94a3b8;margin-bottom:6px;"><span>S1: ${n.live.in1Live?'LIVE':'DEAD'}</span><span>S2: ${n.live.in2Live?'LIVE':'DEAD'}</span></div>
+      <button class="btn btn-active-build" style="width:100%;justify-content:center;margin-bottom:5px;" onclick="opAtsSwitch('${n.id}')">Force Transfer (Src ${n.params.activeSrc} → Src ${n.params.activeSrc===1?2:1})</button>
+      <button class="btn btn-sm" style="width:100%;justify-content:center;" onclick="opAtsAuto('${n.id}')">Mode: ${n.params.mode} (Klik ganti AUTO)</button>`;
+  } else if (n.type === 'UPS_MODULAR') {
+    const chgText = n.params.mode === 'MAINT BYPASS' ? 'OFF (BYPASS)' : (n.params.onBattery ? 'DISCHARGING ⚡' : (n.live.charging ? 'CHARGING 🔌' : (n.live.acInputLive ? 'FLOAT 100%' : 'OFF (DEAD)')));
+    const chgCol = n.params.onBattery ? '#facc15' : (n.live.charging ? '#22d3ee' : (n.live.acInputLive ? '#34d399' : '#64748b'));
+    ctrl = `
+      <div class="mono" style="font-size:10.5px;margin-bottom:8px;">
+        <div class="row"><span style="color:#94a3b8">AC Rectifier Input</span><b style="color:${n.live.acInputLive?'#34d399':'#f87171'}">${n.live.acInputLive?'LIVE':'DEAD'}</b></div>
+        <div class="row"><span style="color:#94a3b8">Charger / Battery</span><b style="color:${chgCol}">${chgText}</b></div>
+        <div class="row"><span style="color:#94a3b8">Battery SOC</span><b style="color:${chgCol}">${n.params.soc}%</b></div>
+        <div style="width:100%;height:7px;background:#0b1120;border:1px solid #334155;border-radius:4px;overflow:hidden;margin-top:4px;">
+          <div style="width:${Math.min(100, Math.max(0, Number(n.params.soc)||0))}%;height:100%;background:${chgCol};"></div>
+        </div>
+      </div>
+      <div class="grid2">
+        <button class="btn btn-sm ${n.params.mode!=='MAINT BYPASS'?'btn-active-op':''}" style="justify-content:center;" onclick="opUpsMode('${n.id}','ONLINE')">ONLINE</button>
+        <button class="btn btn-sm ${n.params.mode==='MAINT BYPASS'?'btn-active-wire':''}" style="justify-content:center;" onclick="opUpsMode('${n.id}','MAINT BYPASS')">MAINT BYPASS</button>
+      </div>`;
+  }
+
+  body.innerHTML = `
+    <div class="card">${ctrl || '<div style="color:#94a3b8">Equipment pasif / beban. Gunakan tab Edit Detail untuk ubah kW/rating.</div>'}</div>
+    <div class="card-dark mono">
+      <div style="font-size:10px;font-weight:700;color:#22d3ee;margin-bottom:6px;">LIVE TELEMETRI</div>
+      <div class="row"><span style="color:#94a3b8">Status</span><b style="color:${n.live.energized?'#34d399':'#64748b'}">${n.live.sourceOrigin}</b></div>
+      <div class="row"><span style="color:#94a3b8">Tegangan</span><b>${n.live.voltage} V</b></div>
+      <div class="row"><span style="color:#94a3b8">Arus</span><b style="color:#34d399">${n.live.amps.toFixed(1)} A</b></div>
+      <div class="row"><span style="color:#94a3b8">Daya Aktif</span><b style="color:#22d3ee">${n.live.kw.toFixed(1)} kW</b></div>
+      <div class="row"><span style="color:#94a3b8">Loading</span><b style="color:${n.live.loadingPct>90?'#f87171':'#fbbf24'}">${n.live.loadingPct.toFixed(1)} %</b></div>
+    </div>`;
+}
+
+// =========================================================================
+// 9. OPERATION & EDIT HANDLERS (WITH TR-ACB <-> GEN-ACB INTERLOCK)
+// =========================================================================
+function opToggleSource(id) {
+  const n = app.nodes.find(x => x.id === id);
+  n.params.energized = !n.params.energized;
+  addLog(n.params.energized ? 'INFO' : 'ALARM', `[UTILITY] ${n.label} ${n.params.energized ? 'ENERGIZED' : 'BLACKOUT!'}`);
+  pushHistory(); runSimulation(); renderAll();
+}
+function opBreaker(id, close) {
+  const n = app.nodes.find(x => x.id === id);
+  if (n.params.loto) return toast(`LOTO AKTIF: Lepas gembok LOTO pada ${n.label}!`, 'error');
+  if (close) {
+    if (n.params.tripped) return toast('Reset Trip Relay sebelum menutup breaker!', 'error');
+    if (n.params.racked && n.params.racked !== 'IN') return toast('Posisikan RACK-IN sebelum menutup breaker!', 'warn');
+    if (n.params.esClosed) return toast('INTERLOCK: Buka Earth Switch sebelum menutup breaker!', 'error');
+    if (n.params.keyReq && app.castellKeys[n.params.keyReq] !== 'BREAKER') {
+      return toast(`CASTELL INTERLOCK: Pasang ${n.params.keyReq} ke ${n.label} terlebih dahulu!`, 'error');
+    }
+    if (n.params.interlockWith) {
+      const pair = app.nodes.find(x => x.id === n.params.interlockWith);
+      if (pair && pair.params.closed) {
+        addLog('WARN', `[INTERLOCK BLOCK] ${n.label} tidak bisa CLOSE karena ${pair.label} masih CLOSED.`);
+        return toast(`INTERLOCK TERKUNCI: Buka ${pair.label} terlebih dahulu sebelum menutup ${n.label}!`, 'error');
+      }
+    }
+  }
+  n.params.closed = close;
+  addLog('INFO', `[SWITCHING] ${n.label} → ${close ? 'CLOSED' : 'OPEN'}`);
+  pushHistory(); runSimulation(); renderAll();
+}
+function opResetTrip(id) { app.nodes.find(x => x.id === id).params.tripped = false; runSimulation(); renderAll(); }
+function opRack(id, pos) {
+  const n = app.nodes.find(x => x.id === id);
+  if (n.params.closed) return toast('Buka breaker terlebih dahulu sebelum Racking!', 'error');
+  n.params.racked = pos; runSimulation(); renderAll();
+}
+function opEarthSwitch(id) {
+  const n = app.nodes.find(x => x.id === id);
+  if (!n.params.esClosed && n.params.closed) return toast('INTERLOCK: Buka breaker sebelum menutup Earth Switch!', 'error');
+  n.params.esClosed = !n.params.esClosed;
+  runSimulation(); renderAll();
+}
+function opLoto(id) { const n = app.nodes.find(x => x.id === id); n.params.loto = !n.params.loto; renderAll(); }
+function opGen(id, start) {
+  const n = app.nodes.find(x => x.id === id);
+  if (start) startGenCrank(id);
+  else { n.params.running = false; n.params.cranking = false; n.params.rpm = 0; runSimulation(); renderAll(); }
+}
+function opGenMode(id, m) { app.nodes.find(x => x.id === id).params.mode = m; renderAll(); }
+function opVfdRun(id, run) { app.nodes.find(x => x.id === id).params.running = run; runSimulation(); renderAll(); }
+function opVfdHz(id, val) { app.nodes.find(x => x.id === id).params.hz = parseInt(val); runSimulation(); renderAll(); }
+function opAtsSwitch(id) {
+  const n = app.nodes.find(x => x.id === id);
+  n.params.mode = 'MANUAL'; n.params.activeSrc = n.params.activeSrc === 1 ? 2 : 1;
+  runSimulation(); renderAll();
+}
+function opAtsAuto(id) { app.nodes.find(x => x.id === id).params.mode = 'AUTO'; runSimulation(); renderAll(); }
+function opUpsMode(id, mode) { const n = app.nodes.find(x => x.id === id); if (!n) return; n.params.mode = mode; addLog('INFO', `[UPS] ${n.label} mode → ${mode}`); pushHistory(); runSimulation(); renderAll(); }
+
+function saveNodeEdit(e, id) {
+  e.preventDefault();
+  const n = app.nodes.find(x => x.id === id);
+  n.label = document.getElementById('en-label').value;
+  n.sublabel = document.getElementById('en-sub').value;
+  n.params.rating = parseFloat(document.getElementById('en-rating').value) || 0;
+  const kwVal = parseFloat(document.getElementById('en-kw').value) || 0;
+  if (n.type === 'VFD_STARTER') n.params.kwCap = kwVal; else n.params.kw = kwVal;
+  n.params.ir = parseFloat(document.getElementById('en-ir').value) || 1.0;
+  n.params.interlockWith = document.getElementById('en-ilk').value.trim();
+  n.color = document.getElementById('en-col').value;
+  pushHistory(); runSimulation(); renderAll();
+  toast(`Equipment ${n.label} diperbarui.`, 'success');
+}
+function saveCableEdit(e, id) {
+  e.preventDefault();
+  const c = app.cables.find(x => x.id === id);
+  c.spec = document.getElementById('ec-spec').value;
+  c.ampacity = parseFloat(document.getElementById('ec-amp').value) || 100;
+  c.lengthM = parseFloat(document.getElementById('ec-len').value) || 20;
+  c.color = document.getElementById('ec-col').value;
+  c.style = document.getElementById('ec-style').value;
+  pushHistory(); runSimulation(); renderAll();
+  toast(`Kabel ${c.id} diperbarui.`, 'success');
+}
+
+// =========================================================================
+// 10. CATALOG, ANDROID TOUCH DRAG-DROP, TAP-TO-PLACE & WIRE TOOL
+// =========================================================================
+function renderPalette() {
+  const q = document.getElementById('palette-search').value.toLowerCase();
+  const cats = [...new Set(CATALOG.map(c => c.cat))];
+  document.getElementById('palette-list').innerHTML = cats.map(cat => {
+    const items = CATALOG.filter(i => i.cat === cat && (i.name.toLowerCase().includes(q) || i.type.toLowerCase().includes(q)));
+    if (!items.length) return '';
+    return `
+      <div style="margin-bottom:10px;">
+        <div class="mono" style="font-size:9.5px;font-weight:700;color:#64748b;margin-bottom:4px;">${cat.toUpperCase()}</div>
+        ${items.map(i => `
+          <div class="cat-item ${app.armedTapType===i.type?'tap-armed':''}" data-type="${i.type}" onpointerdown="onCatalogPointerDown('${i.type}',event)">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+              <span style="width:9px;height:9px;border-radius:2px;background:${i.color};flex-shrink:0;"></span>
+              <span style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${i.name}</span>
+            </div>
+            <button class="cat-plus" onpointerdown="event.stopPropagation()" onclick="placeNewNodeAtCenter('${i.type}')" title="Tambah ke tengah kanvas">+</button>
+          </div>
+        `).join('')}
+      </div>`;
+  }).join('');
+}
+
+function placeNewNodeAt(type, wx, wy) {
+  const cat = CATALOG.find(c => c.type === type);
+  if (!cat) return;
+  const id = type.slice(0, 4) + '-' + Math.floor(100 + Math.random() * 899);
+  app.nodes.push({
+    id, type, label: id, sublabel: cat.name,
+    x: Math.round((wx - cat.w / 2) / 20) * 20,
+    y: Math.round((wy - cat.h / 2) / 20) * 20,
+    w: cat.w, h: cat.h, color: cat.color,
+    params: JSON.parse(JSON.stringify(cat.defaults || {})),
+    live: { energized: false, voltage: 0, sourceOrigin: 'DEAD', kw: 0, kva: 0, amps: 0, loadingPct: 0 }
+  });
+  setAppMode('BUILD');
+  selectItem('NODE', id);
+  pushHistory(); runSimulation(); renderAll();
+  toast(`Ditambahkan: ${id} (${cat.name})`, 'success');
+}
+
+function placeNewNodeAtCenter(type) {
+  const r = document.getElementById('sld-svg').getBoundingClientRect();
+  const wx = (r.width / 2 - app.panX) / app.scale;
+  const wy = (r.height / 2 - app.panY) / app.scale;
+  placeNewNodeAt(type, wx, wy);
+}
+
+// Unified Pointer Drag from Catalog (Works on Android Acode/Spck + PC)
+let catDrag = null;
+const ghostEl = document.getElementById('drag-ghost');
+
+function onCatalogPointerDown(type, e) {
+  if (e.button && e.button !== 0) return;
+  const cat = CATALOG.find(c => c.type === type);
+  catDrag = { type, name: cat.name, startX: e.clientX, startY: e.clientY, moved: false };
+}
+
+function onPortClick(nodeId, portName, e) {
+  e.stopPropagation();
+  if (app.tool !== 'WIRE') setTool('WIRE');
+  const pt = getPortCoord(nodeId, portName);
+  if (!app.wireStart) {
+    app.wireStart = { nodeId, portName, x: pt.x, y: pt.y };
+    toast(`Tarik kabel dari ${nodeId} → Klik port tujuan!`, 'info');
+  } else {
+    if (app.wireStart.nodeId === nodeId) { app.wireStart = null; clearWirePreview(); return; }
+    const pr = CABLE_PRESETS[document.getElementById('cable-preset').value] || CABLE_PRESETS.LV160;
+    const cid = 'CBL-' + Math.floor(1000 + Math.random() * 8999);
+    app.cables.push({
+      id: cid, fromId: app.wireStart.nodeId, fromPort: app.wireStart.portName,
+      toId: nodeId, toPort: portName,
+      spec: pr.spec, ampacity: pr.ampacity, lengthM: pr.lengthM, color: pr.color, style: pr.style,
+      live: { energized: false, sourceOrigin: 'DEAD', voltage: 0, kw: 0, amps: 0, loadingPct: 0, vdropPct: 0, flowDir: 1 }
+    });
+    app.wireStart = null; clearWirePreview();
+    pushHistory(); runSimulation(); renderAll();
+    toast(`Kabel ${cid} terhubung!`, 'success');
+  }
+}
+function clearWirePreview() { document.getElementById('layer-wire-preview').innerHTML = ''; }
+
+function cloneSelected() {
+  if (app.selectedType !== 'NODE' || !app.selectedId) return;
+  const orig = app.nodes.find(x => x.id === app.selectedId);
+  if (!orig) return;
+  const copy = JSON.parse(JSON.stringify(orig));
+  copy.id = orig.type.slice(0, 4) + '-' + Math.floor(100 + Math.random() * 899);
+  copy.label = copy.id;
+  copy.x += 40; copy.y += 40;
+  app.nodes.push(copy);
+  selectItem('NODE', copy.id);
+  pushHistory(); runSimulation(); renderAll();
+  toast(`Duplikat: ${copy.id}`, 'success');
+}
+
+function deleteSelected() {
+  if (!app.selectedId) return;
+  if (app.selectedType === 'NODE') {
+    app.nodes = app.nodes.filter(n => n.id !== app.selectedId);
+    app.cables = app.cables.filter(c => c.fromId !== app.selectedId && c.toId !== app.selectedId);
+  } else if (app.selectedType === 'CABLE') {
+    app.cables = app.cables.filter(c => c.id !== app.selectedId);
+  }
+  app.selectedId = null; app.selectedType = null;
+  pushHistory(); runSimulation(); renderAll();
+  toast('Item dihapus.', 'warn');
+}
+
+// =========================================================================
+// 11. TEMPLATE MANAGER CRUD (LOCALSTORAGE + BUILT-IN + JSON)
+// =========================================================================
+function getUserTemplates() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
+}
+function saveUserTemplates(list) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch { toast('Gagal simpan ke localStorage.', 'error'); }
+}
+
+function openTemplateModal() {
+  renderTemplateLists();
+  document.getElementById('tpl-modal').classList.add('open');
+}
+function closeTemplateModal() { document.getElementById('tpl-modal').classList.remove('open'); }
+
+function renderTemplateLists() {
+  const builtins = [
+    { id: 'master', name: 'Master KIP-A Full (6 Zona + Full ACB)', desc: 'Lengkap 20kV MVSB, Castell Box, 4x IT PTU, Mech PTU 1&2 + ACB, BS PTU + ACB.' },
+    { id: 'focus_mech', name: 'Fokus PTU Mechanical (SL-301..312)', desc: 'Muat Master KIP-A lalu zoom langsung ke Zone 5 PTU Mechanical.' },
+    { id: 'focus_bs', name: 'Fokus PTU Building Services (SL-401..402)', desc: 'Muat Master KIP-A lalu zoom langsung ke Zone 6 PTU Building Services.' },
+    { id: 'blank', name: 'Kanvas Kosong (Buat Ulang dari Awal)', desc: 'Mulai desain SLD kosong menggunakan Katalog Equipment & Wire Tool.' }
+  ];
+  document.getElementById('tpl-builtin-list').innerHTML = builtins.map(b => `
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;margin-bottom:6px;">
+      <div><b style="color:#fff">${b.name}</b><div style="font-size:10px;color:#94a3b8">${b.desc}</div></div>
+      <button class="btn btn-sm btn-cyan" onclick="loadBuiltInTemplate('${b.id}')">Muat</button>
+    </div>`).join('');
+
+  const users = getUserTemplates();
+  document.getElementById('tpl-user-list').innerHTML = users.length ? users.map(u => `
+    <div class="card" style="padding:8px 10px;margin-bottom:6px;">
+      <div class="row" style="margin-bottom:4px;">
+        <div><b style="color:#fde68a">${u.name}</b> <span class="mono" style="font-size:9.5px;color:#64748b">(${u.updatedAt})</span><div style="font-size:10px;color:#94a3b8">${u.desc || '-'}</div></div>
+      </div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-active-op" onclick="loadUserTemplate('${u.id}')">Muat</button>
+        <button class="btn btn-sm btn-cyan" onclick="overwriteUserTemplate('${u.id}')">Update Isi</button>
+        <button class="btn btn-sm" onclick="duplicateUserTemplate('${u.id}')">Duplikat</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteUserTemplate('${u.id}')">Hapus</button>
+      </div>
+    </div>`).join('') : `<div style="color:#64748b;font-size:11px;padding:6px;">Belum ada template tersimpan.</div>`;
+}
+
+function createTemplate() {
+  const name = document.getElementById('tpl-name').value.trim() || ('SLD Custom ' + new Date().toLocaleTimeString());
+  const desc = document.getElementById('tpl-desc').value.trim();
+  const list = getUserTemplates();
+  list.unshift({
+    id: 'tpl-' + Date.now(), name, desc, updatedAt: new Date().toLocaleString(),
+    data: { nodes: app.nodes, cables: app.cables, zones: app.zones, castellKeys: app.castellKeys }
+  });
+  saveUserTemplates(list);
+  document.getElementById('tpl-name').value = '';
+  document.getElementById('tpl-desc').value = '';
+  renderTemplateLists();
+  toast(`Template "${name}" berhasil disimpan!`, 'success');
+}
+
+function loadBuiltInTemplate(id) {
+  if (id === 'blank') {
+    app.nodes = []; app.cables = []; app.zones = []; app.selectedId = null;
+    setAppMode('BUILD'); pushHistory(); runSimulation(); renderAll();
+    closeTemplateModal(); toast('Kanvas dikosongkan.', 'info'); return;
+  }
+  const d = createMasterKipAData();
+  app.nodes = d.nodes; app.cables = d.cables; app.zones = d.zones; app.castellKeys = d.castellKeys; app.selectedId = null;
+  pushHistory(); runSimulation(); renderAll();
+  if (id === 'focus_mech') jumpToZone('z5');
+  else if (id === 'focus_bs') jumpToZone('z6');
+  else jumpToZone('all');
+  closeTemplateModal();
+  toast('Template bawaan dimuat!', 'success');
+}
+
+function sanitizeLoadedNodes(nodes) {
+  (nodes || []).forEach(n => {
+    if (!n.params) n.params = {};
+    if (n.type === 'GEN_DIESEL') n.params.cranking = false;
+    if (n.type === 'UPS_MODULAR') {
+      const s = Number(n.params.soc);
+      n.params.soc = Number.isFinite(s) ? Math.min(100, Math.max(0, s)) : 98.5;
+    }
+  });
+}
+
+function loadUserTemplate(id) {
+  const t = getUserTemplates().find(x => x.id === id);
+  if (!t) return;
+  app.nodes = JSON.parse(JSON.stringify(t.data.nodes || []));
+  sanitizeLoadedNodes(app.nodes);
+  app.cables = JSON.parse(JSON.stringify(t.data.cables || []));
+  app.zones = JSON.parse(JSON.stringify(t.data.zones || []));
+  app.castellKeys = JSON.parse(JSON.stringify(t.data.castellKeys || { 'Key-101': 'BREAKER', 'Key-201': 'BREAKER', 'Key-107': 'BOX', 'Key-202': 'BOX' }));
+  app.selectedId = null;
+  pushHistory(); runSimulation(); renderAll(); jumpToZone('all');
+  closeTemplateModal();
+  toast(`Template "${t.name}" dimuat!`, 'success');
+}
+
+function overwriteUserTemplate(id) {
+  const list = getUserTemplates();
+  const t = list.find(x => x.id === id);
+  if (!t) return;
+  t.data = { nodes: app.nodes, cables: app.cables, zones: app.zones, castellKeys: app.castellKeys };
+  t.updatedAt = new Date().toLocaleString();
+  saveUserTemplates(list);
+  renderTemplateLists();
+  toast(`Template "${t.name}" diperbarui!`, 'success');
+}
+
+function duplicateUserTemplate(id) {
+  const list = getUserTemplates();
+  const t = list.find(x => x.id === id);
+  if (!t) return;
+  const copy = JSON.parse(JSON.stringify(t));
+  copy.id = 'tpl-' + Date.now(); copy.name += ' (Copy)'; copy.updatedAt = new Date().toLocaleString();
+  list.unshift(copy);
+  saveUserTemplates(list); renderTemplateLists();
+  toast(`Duplikat "${copy.name}" dibuat.`, 'info');
+}
+
+function deleteUserTemplate(id) {
+  const list = getUserTemplates().filter(x => x.id !== id);
+  saveUserTemplates(list); renderTemplateLists();
+  toast('Template dihapus.', 'warn');
+}
+
+function exportCurrentJSON(copyOnly) {
+  const txt = JSON.stringify({ nodes: app.nodes, cables: app.cables, zones: app.zones, castellKeys: app.castellKeys }, null, 2);
+  if (copyOnly) {
+    const ta = document.createElement('textarea');
+    ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    toast('JSON SLD disalin ke Clipboard!', 'success');
+  } else {
+    const blob = new Blob([txt], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'dayone_kip_a_sld.json'; a.click();
+    toast('File JSON diunduh.', 'success');
+  }
+}
+
+function importJSONFile(e) {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { document.getElementById('tpl-import-text').value = r.result; applyImportJSONText(); };
+  r.readAsText(f);
+}
+
+function applyImportJSONText() {
+  try {
+    const d = JSON.parse(document.getElementById('tpl-import-text').value);
+    if (!d.nodes || !d.cables) throw new Error('Format JSON harus memiliki nodes & cables');
+    app.nodes = d.nodes; sanitizeLoadedNodes(app.nodes); app.cables = d.cables; app.zones = d.zones || [];
+    if (d.castellKeys) app.castellKeys = d.castellKeys;
+    pushHistory(); runSimulation(); renderAll(); closeTemplateModal();
+    toast('Import JSON berhasil!', 'success');
+  } catch (err) { toast('JSON tidak valid: ' + err.message, 'error'); }
+}
+
+// =========================================================================
+// 12. FAULT INJECTION, LOGS, UI & RESIZABLE/MINIMIZABLE PANELS
+// =========================================================================
+function injectFault(kind) {
+  toggleDropdown('fault-menu');
+  const find = id => app.nodes.find(x => x.id === id);
+  if (kind === 'loss_src_a') {
+    if (find('SRC-A')) find('SRC-A').params.energized = false;
+    addLog('ALARM', '[FAULT] Blackout 20kV Source A! Buka VCB-101, tukar Key-101→Key-107 & Key-202, lalu tutup Bus-Tie.');
+    toast('Blackout 20kV Source A! Uji Bus-Tie B→A via Castell Box.', 'error');
+  } else if (kind === 'loss_src_b') {
+    if (find('SRC-B')) find('SRC-B').params.energized = false;
+    addLog('ALARM', '[FAULT] Blackout 20kV Source B! Buka VCB-201, tukar Key-201→Key-107 & Key-202, lalu tutup Bus-Tie.');
+    toast('Blackout 20kV Source B! Uji Bus-Tie A→B via Castell Box.', 'error');
+  } else if (kind === 'blackout_ab') {
+    if (find('SRC-A')) find('SRC-A').params.energized = false;
+    if (find('SRC-B')) find('SRC-B').params.energized = false;
+    addLog('ALARM', '[FAULT] TOTAL UTILITY BLACKOUT (A+B)! Semua Gen Auto-Crank & Aux ATS pindah ke Post-UPS.');
+    toast('TOTAL BLACKOUT (A+B)!', 'error');
+  } else if (kind === 'trip_mech1_tr') {
+    const v = find('ACBU-M1');
+    if (v) { v.params.tripped = true; v.params.closed = false; }
+    addLog('ALARM', '[FAULT] ACB-TR-MECH1 TRIP! Gen MECH1 Auto-Crank & ATS CHWP/HCU siap transfer.');
+    toast('ACB-TR-MECH1 TRIP! Gen MECH1 Auto-Crank.', 'warn');
+  } else if (kind === 'trip_bs1_tr') {
+    const v = find('ACBU-BS1');
+    if (v) { v.params.tripped = true; v.params.closed = false; }
+    addLog('ALARM', '[FAULT] ACB-TR-BS1 TRIP! Gen BS1 Auto-Crank & ATS-AUX-BS1 pindah ke Post-UPS.');
+    toast('ACB-TR-BS1 TRIP! Gen BS1 Auto-Crank.', 'warn');
+  } else if (kind === 'hall_overload') {
+    const r = find('RACK-LC'); if (r) r.params.kw = 8500;
+    addLog('ALARM', '[FAULT] Data Hall Surge Overload!');
+    toast('Data Hall Surge Overload!', 'error');
+  } else if (kind === 'reset_normal') {
+    loadBuiltInTemplate('master'); return;
+  }
+  pushHistory(); runSimulation(); renderAll();
+}
+
+function addLog(level, msg) {
+  const ts = new Date().toTimeString().split(' ')[0];
+  app.logs.unshift({ ts, level, msg, ack: level === 'INFO' });
+  if (app.logs.length > 100) app.logs.pop();
+  const unack = app.logs.filter(l => !l.ack).length;
+  document.getElementById('kpi-alarm-count').textContent = unack;
+  document.getElementById('kpi-alarm-dot').style.background = unack > 0 ? '#ef4444' : '#10b981';
+}
+function ackAlarms() { app.logs.forEach(l => l.ack = true); document.getElementById('kpi-alarm-count').textContent = '0'; document.getElementById('kpi-alarm-dot').style.background = '#10b981'; renderInspector(); }
+
+function toast(msg, type = 'info') {
+  const box = document.getElementById('toast-box');
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`; el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3600);
+}
+function toggleDropdown(id) { document.getElementById(id).classList.toggle('open'); }
+function toggleGrid() { app.showGrid = !app.showGrid; document.getElementById('canvas-wrap').classList.toggle('cad-grid', app.showGrid); }
+
+// Panel Minimize & Resize
+function toggleLeftPanel() {
+  const p = document.getElementById('left-panel');
+  const collapsed = p.classList.toggle('collapsed');
+  document.getElementById('pill-left').classList.toggle('show', collapsed);
+}
+function toggleRightPanel() {
+  const p = document.getElementById('right-panel');
+  const collapsed = p.classList.toggle('collapsed');
+  document.getElementById('pill-right').classList.toggle('show', collapsed);
+}
+function setRightWidth(px) {
+  const p = document.getElementById('right-panel');
+  p.classList.remove('collapsed'); document.getElementById('pill-right').classList.remove('show');
+  p.style.width = px + 'px';
+}
+function toggleMinimap() {
+  const m = document.getElementById('minimap-box');
+  const collapsed = m.classList.toggle('collapsed');
+  document.getElementById('pill-minimap').classList.toggle('show', collapsed);
+}
+let mmSizeIdx = 0;
+function cycleMinimapSize() {
+  const sizes = [[200, 122], [290, 175], [380, 230]];
+  mmSizeIdx = (mmSizeIdx + 1) % sizes.length;
+  const m = document.getElementById('minimap-box');
+  m.style.width = sizes[mmSizeIdx][0] + 'px';
+  m.style.height = sizes[mmSizeIdx][1] + 'px';
+}
+
+function initPanelResizers() {
+  // Right panel left-edge resize
+  const rHandle = document.getElementById('resize-right');
+  rHandle.addEventListener('pointerdown', e => {
+    e.preventDefault(); rHandle.setPointerCapture(e.pointerId); rHandle.classList.add('active');
+    const panel = document.getElementById('right-panel');
+    const startX = e.clientX, startW = panel.getBoundingClientRect().width;
+    const onMove = ev => { panel.style.width = Math.min(600, Math.max(240, startW + (startX - ev.clientX))) + 'px'; };
+    const onUp = () => { rHandle.classList.remove('active'); rHandle.removeEventListener('pointermove', onMove); rHandle.removeEventListener('pointerup', onUp); };
+    rHandle.addEventListener('pointermove', onMove); rHandle.addEventListener('pointerup', onUp);
+  });
+
+  // Left panel right-edge resize
+  const lHandle = document.getElementById('resize-left');
+  lHandle.addEventListener('pointerdown', e => {
+    e.preventDefault(); lHandle.setPointerCapture(e.pointerId); lHandle.classList.add('active');
+    const panel = document.getElementById('left-panel');
+    const startX = e.clientX, startW = panel.getBoundingClientRect().width;
+    const onMove = ev => { panel.style.width = Math.min(420, Math.max(180, startW + (ev.clientX - startX))) + 'px'; };
+    const onUp = () => { lHandle.classList.remove('active'); lHandle.removeEventListener('pointermove', onMove); lHandle.removeEventListener('pointerup', onUp); };
+    lHandle.addEventListener('pointermove', onMove); lHandle.addEventListener('pointerup', onUp);
+  });
+
+  // Minimap top-left corner resize
+  const mHandle = document.getElementById('resize-minimap');
+  mHandle.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation(); mHandle.setPointerCapture(e.pointerId);
+    const box = document.getElementById('minimap-box');
+    const startX = e.clientX, startY = e.clientY, startW = box.offsetWidth, startH = box.offsetHeight;
+    const onMove = ev => {
+      box.style.width = Math.min(420, Math.max(140, startW + (startX - ev.clientX))) + 'px';
+      box.style.height = Math.min(280, Math.max(90, startH + (startY - ev.clientY))) + 'px';
+    };
+    const onUp = () => { mHandle.removeEventListener('pointermove', onMove); mHandle.removeEventListener('pointerup', onUp); };
+    mHandle.addEventListener('pointermove', onMove); mHandle.addEventListener('pointerup', onUp);
+  });
+}
+
+function setAppMode(m) {
+  app.mode = m;
+  document.getElementById('btn-mode-op').classList.toggle('btn-active-op', m === 'OPERATE');
+  document.getElementById('btn-mode-build').classList.toggle('btn-active-build', m === 'BUILD');
+  document.getElementById('mode-banner').innerHTML = m === 'OPERATE'
+    ? 'MODE: <b style="color:#34d399">OPERATE SCADA</b> — Tap/klik equipment atau kabel • 1 jari = Pan • 2 jari / Scroll = Zoom'
+    : 'MODE: <b style="color:#22d3ee">BUILD / EDIT SLD</b> — Drag equipment untuk geser • Klik port <b style="color:#fbbf24">[W]</b> tarik kabel';
+  renderCanvas();
+}
+function setTool(t) {
+  app.tool = t; app.wireStart = null; clearWirePreview();
+  document.getElementById('tool-SELECT').classList.toggle('btn-active-build', t === 'SELECT');
+  document.getElementById('tool-WIRE').classList.toggle('btn-active-wire', t === 'WIRE');
+  renderCanvas();
+}
+function selectItem(type, id, e) {
+  if (e) e.stopPropagation();
+  if (app.tool === 'WIRE' && type === 'NODE') return;
+  app.selectedType = type; app.selectedId = id;
+  renderAll();
+}
+
+// =========================================================================
+// 13. CAMERA, PAN, PINCH-TO-ZOOM & UNIFIED POINTER EVENTS
+// =========================================================================
+const svgEl = document.getElementById('sld-svg');
+function applyCamera() {
+  document.getElementById('viewport').setAttribute('transform', `translate(${app.panX}, ${app.panY}) scale(${app.scale})`);
+  document.getElementById('zoom-label').textContent = Math.round(app.scale * 100) + '%';
+}
+function zoomBy(f) { app.scale = Math.min(2.2, Math.max(0.16, app.scale * f)); applyCamera(); }
+function screenToWorld(cx, cy) {
+  const r = svgEl.getBoundingClientRect();
+  return { x: (cx - r.left - app.panX) / app.scale, y: (cy - r.top - app.panY) / app.scale };
+}
+function jumpToZone(zid) {
+  const r = svgEl.getBoundingClientRect();
+  if (zid === 'all') {
+    app.scale = Math.min(r.width / 4200, r.height / 2160) * 0.96;
+    app.panX = 12; app.panY = 12;
+  } else {
+    const z = app.zones.find(x => x.id === zid);
+    if (!z) return;
+    app.scale = Math.min(r.width / (z.w + 80), r.height / (z.h + 80), 0.95);
+    app.panX = r.width / 2 - (z.x + z.w / 2) * app.scale;
+    app.panY = r.height / 2 - (z.y + z.h / 2) * app.scale;
+  }
+  applyCamera();
+}
+
+// Minimap click/pan
+document.getElementById('minimap-svg').addEventListener('pointerdown', e => {
+  const r = e.currentTarget.getBoundingClientRect();
+  const wx = ((e.clientX - r.left) / r.width) * 4200;
+  const wy = ((e.clientY - r.top) / r.height) * 2200;
+  const sr = svgEl.getBoundingClientRect();
+  app.panX = sr.width / 2 - wx * app.scale;
+  app.panY = sr.height / 2 - wy * app.scale;
+  applyCamera();
+});
+
+// Unified Pointer Events for Pan, Pinch-to-Zoom, Node Drag & Catalog Drag
+let activePointers = new Map();
+let pinchDist0 = 0, pinchScale0 = 1;
+let draggingNode = null, dragOff = { x: 0, y: 0 }, isPan = false, panStart = { x: 0, y: 0 };
+
+function onNodePointerDown(id, e) {
+  if (app.mode !== 'BUILD' || app.tool !== 'SELECT') return;
+  e.stopPropagation();
+  const n = app.nodes.find(x => x.id === id);
+  const w = screenToWorld(e.clientX, e.clientY);
+  draggingNode = n;
+  dragOff = { x: w.x - n.x, y: w.y - n.y };
+}
+
+svgEl.addEventListener('pointerdown', e => {
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 2) {
+    isPan = false; draggingNode = null;
+    const pts = [...activePointers.values()];
+    pinchDist0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    pinchScale0 = app.scale;
+    return;
+  }
+  if (app.armedTapType) {
+    const w = screenToWorld(e.clientX, e.clientY);
+    placeNewNodeAt(app.armedTapType, w.x, w.y);
+    app.armedTapType = null; renderPalette();
+    return;
+  }
+  if (e.target.closest('.sld-node') || e.target.closest('.sld-cable') || e.target.closest('.port-dot')) return;
+  isPan = true; panStart = { x: e.clientX - app.panX, y: e.clientY - app.panY };
+});
+
+window.addEventListener('pointermove', e => {
+  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 2 && pinchDist0 > 0) {
+    const pts = [...activePointers.values()];
+    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    app.scale = Math.min(2.2, Math.max(0.16, pinchScale0 * (d / pinchDist0)));
+    applyCamera(); return;
+  }
+  if (catDrag) {
+    if (Math.hypot(e.clientX - catDrag.startX, e.clientY - catDrag.startY) > 6) {
+      catDrag.moved = true;
+      ghostEl.style.display = 'block';
+      ghostEl.textContent = '+ ' + catDrag.name;
+      ghostEl.style.left = e.clientX + 'px';
+      ghostEl.style.top = e.clientY + 'px';
+    }
+    return;
+  }
+  const w = screenToWorld(e.clientX, e.clientY);
+  if (draggingNode) {
+    draggingNode.x = Math.round((w.x - dragOff.x) / 20) * 20;
+    draggingNode.y = Math.round((w.y - dragOff.y) / 20) * 20;
+    renderCanvas();
+  } else if (isPan) {
+    app.panX = e.clientX - panStart.x; app.panY = e.clientY - panStart.y;
+    applyCamera();
+  } else if (app.wireStart) {
+    const d = buildOrthogonalPath(app.wireStart, w);
+    document.getElementById('layer-wire-preview').innerHTML = `<path d="${d}" fill="none" stroke="#facc15" stroke-width="3" stroke-dasharray="6 4"/>`;
+  }
+});
+
+window.addEventListener('pointerup', e => {
+  activePointers.delete(e.pointerId);
+  if (catDrag) {
+    ghostEl.style.display = 'none';
+    const r = svgEl.getBoundingClientRect();
+    if (catDrag.moved && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+      const w = screenToWorld(e.clientX, e.clientY);
+      placeNewNodeAt(catDrag.type, w.x, w.y);
+    } else if (!catDrag.moved) {
+      app.armedTapType = app.armedTapType === catDrag.type ? null : catDrag.type;
+      renderPalette();
+      if (app.armedTapType) toast(`Tap area kosong di kanvas untuk menaruh ${catDrag.name}.`, 'info');
+    }
+    catDrag = null;
+  }
+  if (draggingNode) { draggingNode = null; pushHistory(); renderMinimap(); }
+  isPan = false;
+});
+
+svgEl.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.1 : 0.91); }, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.key.toLowerCase() === 'w') setTool('WIRE');
+  if (e.key.toLowerCase() === 'v') setTool('SELECT');
+  if (e.key === 'Escape') { app.wireStart = null; app.armedTapType = null; clearWirePreview(); setTool('SELECT'); renderPalette(); }
+  if (e.key === 'Delete') deleteSelected();
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+});
+
+// Boot
+window.onload = function () {
+  initPanelResizers();
+  renderPalette();
+  loadBuiltInTemplate('master');
+  addLog('INFO', 'KIP A SLD (Full ACB pada IT, MECH & BS) siap.');
+};
+</script>
+</body>
+</html>
