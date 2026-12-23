@@ -1,0 +1,1971 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulator Closed-Loop Chemical Dosing</title>
+  <style>
+    /* ==========================================================================
+       INDUSTRIAL SCADA DARK THEME — DESIGN TOKENS & BASE STYLES
+       ========================================================================== */
+    :root {
+      --bg-app: #070d17;
+      --bg-panel: #0d1626;
+      --bg-panel-elevated: #121f36;
+      --bg-card: #16243d;
+      --border-subtle: #1f3354;
+      --border-strong: #2d4a77;
+
+      --text-primary: #e6f0ff;
+      --text-secondary: #93abc9;
+      --text-muted: #5c7596;
+
+      /* Process Media Colors */
+      --fws-cyan: #00d2ff;       /* Facility Water Supply */
+      --fwr-amber: #ff9800;      /* Facility Water Return */
+      --bio-magenta: #d946ef;    /* Biocide Chemical */
+      --ci-emerald: #10b981;     /* Corrosion Inhibitor */
+      --primary-cw: #3b82f6;     /* Primary Condenser/Cooling Water */
+
+      /* Status Colors */
+      --status-ok: #10b981;
+      --status-warn: #f59e0b;
+      --status-alarm: #ef4444;
+      --status-off: #475569;
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      line-height: 1.45;
+    }
+
+    /* ==========================================================================
+       TOP HEADER BAR
+       ========================================================================== */
+    .scada-header {
+      background: linear-gradient(180deg, #101d33 0%, #0a1322 100%);
+      border-bottom: 1px solid var(--border-strong);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+      z-index: 20;
+    }
+
+    .brand-block {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #0ea5e9, #1d4ed8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 0.5px;
+      box-shadow: 0 0 14px rgba(14, 165, 233, 0.4);
+      flex-shrink: 0;
+    }
+
+    .brand-title h1 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      color: #f8fafc;
+    }
+
+    .brand-title p {
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .clock-box {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: #070d17;
+      border: 1px solid var(--border-subtle);
+      padding: 6px 10px;
+      border-radius: 6px;
+      color: var(--fws-cyan);
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      font-family: var(--font-mono);
+      border: 1px solid transparent;
+    }
+
+    .status-badge.normal {
+      background: rgba(16, 185, 129, 0.15);
+      border-color: rgba(16, 185, 129, 0.5);
+      color: #34d399;
+    }
+
+    .status-badge.warning {
+      background: rgba(245, 158, 11, 0.15);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fbbf24;
+    }
+
+    .status-badge.alarm {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(239, 68, 68, 0.7);
+      color: #f87171;
+      animation: badgePulse 1s infinite;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    @keyframes badgePulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
+      50% { box-shadow: 0 0 14px 2px rgba(239, 68, 68, 0.7); }
+    }
+
+    /* ==========================================================================
+       SCENARIO / FAULT TEST TOOLBAR
+       ========================================================================== */
+    .scenario-bar {
+      background: #0a1220;
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .scenario-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      letter-spacing: 0.8px;
+      margin-right: 4px;
+    }
+
+    .btn-scenario {
+      background: var(--bg-card);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      padding: 6px 11px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-scenario:hover {
+      background: #1d3154;
+      border-color: var(--fws-cyan);
+      transform: translateY(-1px);
+    }
+
+    .btn-scenario:active {
+      transform: translateY(0);
+    }
+
+    .btn-scenario.ok { border-left: 3px solid var(--status-ok); }
+    .btn-scenario.warn { border-left: 3px solid var(--status-warn); }
+    .btn-scenario.danger { border-left: 3px solid var(--status-alarm); }
+    .btn-scenario.bio { border-left: 3px solid var(--bio-magenta); }
+
+    /* ==========================================================================
+       MAIN SCADA GRID LAYOUT
+       ========================================================================== */
+    .scada-main {
+      display: grid;
+      grid-template-columns: 1fr 370px;
+      gap: 12px;
+      padding: 12px 16px;
+      flex: 1;
+    }
+
+    @media (max-width: 1180px) {
+      .scada-main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .panel-header {
+      background: var(--bg-panel-elevated);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 9px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .panel-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-hint {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    /* ==========================================================================
+       SVG P&ID DIAGRAM CONTAINER & ANIMATIONS
+       ========================================================================== */
+    .pid-container {
+      position: relative;
+      background: radial-gradient(circle at 50% 35%, #0f1c32 0%, #070e1b 100%);
+      padding: 8px;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 460px;
+    }
+
+    svg#pid-svg {
+      width: 100%;
+      height: auto;
+      max-height: 670px;
+      display: block;
+      user-select: none;
+    }
+
+    /* Interactive SVG Component Highlight */
+    .clickable-comp {
+      cursor: pointer;
+      transition: filter 0.15s ease;
+    }
+
+    .clickable-comp:hover {
+      filter: drop-shadow(0 0 8px rgba(0, 210, 255, 0.65));
+    }
+
+    .clickable-comp.selected-comp {
+      filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.9));
+    }
+
+    /* Pipe Flow Animations */
+    .flow-dash {
+      stroke-dasharray: 10 10;
+      animation: flowMove 1s linear infinite;
+    }
+
+    .flow-dash-slow {
+      stroke-dasharray: 8 12;
+      animation: flowMove 1.8s linear infinite;
+    }
+
+    .flow-dash-fast {
+      stroke-dasharray: 10 8;
+      animation: flowMove 0.45s linear infinite;
+    }
+
+    .flow-paused {
+      animation: none !important;
+      opacity: 0.12;
+    }
+
+    @keyframes flowMove {
+      to {
+        stroke-dashoffset: -20;
+      }
+    }
+
+    @keyframes pumpPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.92); }
+    }
+
+    .pump-stroking {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pumpPulse 0.55s ease-in-out infinite;
+    }
+
+    /* Legend strip under P&ID */
+    .pid-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 8px 14px;
+      background: #0a1220;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-swatch {
+      width: 14px;
+      height: 4px;
+      border-radius: 2px;
+    }
+
+    /* ==========================================================================
+       RIGHT SIDEBAR — MCGS PHYSICAL CONTROL PANEL REPLICA & TELEMETRY
+       ========================================================================== */
+    .control-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .mcgs-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Switch Grid */
+    .switch-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .switch-card {
+      background: #0b1424;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .switch-plate {
+      background: #020617;
+      border: 1px solid #334155;
+      color: #f8fafc;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.5px;
+      text-align: center;
+      width: 100%;
+    }
+
+    .rotary-group {
+      display: flex;
+      background: #142033;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      overflow: hidden;
+      width: 100%;
+    }
+
+    .rotary-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 4px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .rotary-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: #fff;
+    }
+
+    .rotary-btn.active-M {
+      background: #d97706;
+      color: #fff;
+      box-shadow: inset 0 0 8px rgba(0,0,0,0.3);
+    }
+
+    .rotary-btn.active-O {
+      background: #475569;
+      color: #fff;
+    }
+
+    .rotary-btn.active-A {
+      background: #059669;
+      color: #fff;
+      box-shadow: inset 0 0 8px rgba(0,0,0,0.3);
+    }
+
+    .rotary-btn.active-S {
+      background: #0284c7;
+      color: #fff;
+      box-shadow: 0 0 10px rgba(2, 132, 199, 0.5);
+    }
+
+    .switch-sub {
+      font-size: 10px;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    /* Alarm Lamp Row */
+    .alarm-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #0a1220;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .alarm-lamp-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .alarm-lamp {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #5c1919, #2b0808);
+      border: 2px solid #475569;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.7);
+      transition: all 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .alarm-lamp.active {
+      background: radial-gradient(circle at 35% 35%, #ff8a8a, #ef4444 60%, #991b1b);
+      border-color: #fca5a5;
+      box-shadow: 0 0 18px 4px rgba(239, 68, 68, 0.85), inset 0 0 6px #fff;
+      animation: lampFlash 0.7s infinite alternate;
+    }
+
+    @keyframes lampFlash {
+      from { opacity: 1; }
+      to { opacity: 0.45; }
+    }
+
+    .alarm-info {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .alarm-info strong {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      letter-spacing: 0.5px;
+    }
+
+    .alarm-info span {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .btn-ack {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      padding: 7px 11px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+
+    .btn-ack:hover {
+      background: #334155;
+      border-color: #94a3b8;
+    }
+
+    /* Pulsatron Stroke Controls */
+    .stroke-box {
+      background: #0b1424;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .stroke-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .stroke-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--fws-cyan);
+      cursor: pointer;
+    }
+
+    /* Telemetry Grid */
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 12px;
+    }
+
+    .metric-card {
+      background: #0b1424;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .metric-label {
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
+    .metric-val {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+
+    .metric-target {
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .metric-val.ok { color: #34d399; }
+    .metric-val.warn { color: #fbbf24; }
+    .metric-val.alarm { color: #f87171; }
+
+    /* ==========================================================================
+       BOTTOM TABBED DOCK (INSPECTOR, SYSTEM LOGIC, EVENT LOG)
+       ========================================================================== */
+    .bottom-dock {
+      margin: 0 16px 16px 16px;
+    }
+
+    .tab-bar {
+      display: flex;
+      background: var(--bg-panel-elevated);
+      border-bottom: 1px solid var(--border-subtle);
+      overflow-x: auto;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--text-secondary);
+      padding: 11px 16px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .tab-btn.active {
+      color: var(--fws-cyan);
+      border-bottom-color: var(--fws-cyan);
+      background: rgba(0, 210, 255, 0.06);
+    }
+
+    .tab-content {
+      display: none;
+      padding: 16px;
+      background: var(--bg-panel);
+    }
+
+    .tab-content.active {
+      display: block;
+    }
+
+    /* Component Inspector Styles */
+    .quick-comp-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .chip-btn {
+      background: #122038;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      padding: 5px 10px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .chip-btn:hover, .chip-btn.active {
+      background: rgba(0, 210, 255, 0.16);
+      border-color: var(--fws-cyan);
+      color: #fff;
+    }
+
+    .inspector-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+    }
+
+    .info-box {
+      background: #0b1424;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+
+    .info-box h4 {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--fws-cyan);
+      margin-bottom: 6px;
+    }
+
+    .info-box p, .info-box li {
+      font-size: 13px;
+      color: var(--text-primary);
+    }
+
+    .info-box ul {
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    /* Event Log Table */
+    .log-box {
+      max-height: 220px;
+      overflow-y: auto;
+      background: #060b14;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .log-entry {
+      display: flex;
+      gap: 10px;
+      border-bottom: 1px solid rgba(31, 51, 84, 0.4);
+      padding-bottom: 4px;
+    }
+
+    .log-time { color: var(--text-muted); flex-shrink: 0; }
+    .log-type { font-weight: 700; width: 62px; flex-shrink: 0; }
+    .log-type.INFO { color: var(--fws-cyan); }
+    .log-type.ACTION { color: #34d399; }
+    .log-type.WARN { color: #fbbf24; }
+    .log-type.ALARM { color: #f87171; }
+
+    /* Toast Notification */
+    .toast-container {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 999;
+      pointer-events: none;
+    }
+
+    .toast {
+      background: #13223b;
+      border: 1px solid var(--fws-cyan);
+      color: #f8fafc;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      max-width: 340px;
+      animation: toastIn 0.25s ease;
+    }
+
+    .toast.alarm { border-color: var(--status-alarm); background: #2c1015; }
+    .toast.ok { border-color: var(--status-ok); background: #0d2922; }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ========================================================================
+       TOP HEADER BAR
+       ======================================================================== -->
+  <header class="scada-header">
+    <div class="brand-block">
+      <div class="brand-icon">PHEX</div>
+      <div class="brand-title">
+        <h1>SIMULATOR CLOSED-LOOP CHEMICAL DOSING SYSTEM</h1>
+        <p>Interactive HMI</p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <div class="clock-box" id="sim-clock">--:--:-- WIB</div>
+      <div class="status-badge normal" id="sys-status-badge">
+        <span class="status-dot"></span>
+        <span id="sys-status-text">SYSTEM NORMAL</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       SCENARIO / FAULT TEST TOOLBAR
+       ======================================================================== -->
+  <div class="scenario-bar">
+    <span class="scenario-label">Skenario Uji / Fault Test:</span>
+    <button class="btn-scenario ok" onclick="runScenario('normal')">Normal Ops</button>
+    <button class="btn-scenario warn" onclick="runScenario('leak')">Simulasi Make-Up / Kebocoran Loop</button>
+    <button class="btn-scenario bio" onclick="runScenario('biofouling')">Simulasi Bio-Fouling PHEX</button>
+    <button class="btn-scenario danger" onclick="runScenario('lowtank')">Simulasi Tangki Chemical Habis (LL)</button>
+    <button class="btn-scenario danger" onclick="runScenario('noflow')">Simulasi No-Flow (V-01 Closed)</button>
+  </div>
+
+  <!-- ========================================================================
+       MAIN SCADA VIEWPORT (P&ID + MCGS CONTROL PANEL)
+       ======================================================================== -->
+  <main class="scada-main">
+
+    <!-- LEFT: INTERACTIVE P&ID SVG DIAGRAM -->
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span>P&amp;ID Process Overview — Closed-Loop Facility Water &amp; Dosing Skid</span>
+        </div>
+        <div class="panel-hint">Klik komponen pada diagram untuk inspeksi atau kontrol valve</div>
+      </div>
+
+      <div class="pid-container">
+        <svg id="pid-svg" viewBox="0 0 1120 680" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <!-- Subtle Grid Background -->
+            <pattern id="scadaGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+              <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#13233d" stroke-width="0.7" />
+            </pattern>
+            <!-- Metallic Tank Gradient -->
+            <linearGradient id="tankGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#1e293b"/>
+              <stop offset="50%" stop-color="#334155"/>
+              <stop offset="100%" stop-color="#1e293b"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Background Grid -->
+          <rect width="1120" height="680" fill="url(#scadaGrid)" />
+
+          <!-- ================================================================
+               ZONE BOXES (VISUAL GROUPING)
+               ================================================================ -->
+          <!-- Main Closed Loop Zone -->
+          <rect x="18" y="14" width="1084" height="190" rx="10" fill="rgba(15, 29, 52, 0.45)" stroke="#1e3a5f" stroke-dasharray="6 4" />
+          <text x="32" y="34" fill="#64748b" font-size="11" font-weight="700" font-family="monospace">MAIN CLOSED-LOOP FACILITY WATER HEADER (PHEX SYSTEM)</text>
+
+          <!-- Side-Stream Dosing Skid Zone -->
+          <rect x="18" y="218" width="1084" height="448" rx="10" fill="rgba(11, 20, 36, 0.65)" stroke="#25426b" stroke-width="1.5" />
+          <text x="365" y="238" fill="#38bdf8" font-size="11.5" font-weight="700" font-family="monospace">SIDE-STREAM CHEMICAL DOSING SKID (TAG: A1-CD-CHU-A8) — ΔP DRIVEN BYPASS</text>
+
+          <!-- Rear Top-Up Zone -->
+          <rect x="34" y="548" width="1052" height="108" rx="8" fill="rgba(7, 13, 23, 0.6)" stroke="#334155" stroke-dasharray="4 4" />
+          <text x="48" y="566" fill="#94a3b8" font-size="10.5" font-weight="700" font-family="monospace">REAR EXTERNAL TOP-UP SYSTEM (2x DELIVERY PUMPS &amp; EXTERNAL CHEMICAL DRUMS)</text>
+
+          <!-- ================================================================
+               MAIN CLOSED-LOOP PIPING (FWS SUPPLY & FWR RETURN)
+               ================================================================ -->
+          <!-- Primary Cooling Water (Condenser/CT Side into PHEX) -->
+          <path d="M 35 74 L 105 74" stroke="#3b82f6" stroke-width="6" fill="none" />
+          <path d="M 35 74 L 105 74" stroke="#93c5fd" stroke-width="2" fill="none" class="flow-dash" />
+          <path d="M 105 140 L 35 140" stroke="#60a5fa" stroke-width="6" fill="none" />
+          <path d="M 105 140 L 35 140" stroke="#bfdbfe" stroke-width="2" fill="none" class="flow-dash" />
+          <text x="34" y="64" fill="#60a5fa" font-size="9.5" font-weight="700">CW IN (CT)</text>
+          <text x="34" y="156" fill="#60a5fa" font-size="9.5" font-weight="700">CW OUT</text>
+
+          <!-- FWS Supply Header (High Pressure 4.5 bar, 18°C) -->
+          <path d="M 195 80 L 885 80" stroke="#0284c7" stroke-width="9" fill="none" stroke-linecap="round" />
+          <path id="flow-fws" d="M 195 80 L 885 80" stroke="#67e8f9" stroke-width="3" fill="none" class="flow-dash" />
+          <text x="430" y="68" fill="#00d2ff" font-size="11.5" font-weight="700" font-family="monospace">FWS SUPPLY HEADER (4.5 bar • 18°C) ──►</text>
+
+          <!-- FWR Return Header (Lower Pressure 3.0 bar, 25°C) -->
+          <path d="M 885 152 L 195 152" stroke="#c2410c" stroke-width="9" fill="none" stroke-linecap="round" />
+          <path id="flow-fwr" d="M 885 152 L 195 152" stroke="#fdba74" stroke-width="3" fill="none" class="flow-dash" />
+          <text x="430" y="174" fill="#ff9800" font-size="11.5" font-weight="700" font-family="monospace">◄── FWR RETURN HEADER (3.0 bar • 25°C)</text>
+
+          <!-- ================================================================
+               MAIN LOOP EQUIPMENT: PHEX, FWP PUMP, DATA HALL COOLING LOAD
+               ================================================================ -->
+          <!-- PHEX (Plate Heat Exchanger) -->
+          <g id="comp-phex" class="clickable-comp" onclick="inspectComponent('phex')">
+            <rect x="105" y="52" width="90" height="112" rx="6" fill="#0f172a" stroke="#38bdf8" stroke-width="2.5" />
+            <line x1="122" y1="60" x2="122" y2="156" stroke="#0ea5e9" stroke-width="2" />
+            <line x1="134" y1="60" x2="134" y2="156" stroke="#38bdf8" stroke-width="2" />
+            <line x1="146" y1="60" x2="146" y2="156" stroke="#0ea5e9" stroke-width="2" />
+            <line x1="158" y1="60" x2="158" y2="156" stroke="#38bdf8" stroke-width="2" />
+            <line x1="170" y1="60" x2="170" y2="156" stroke="#0ea5e9" stroke-width="2" />
+            <line x1="182" y1="60" x2="182" y2="156" stroke="#38bdf8" stroke-width="2" />
+            <path d="M 126 108 L 176 108" stroke="#fbbf24" stroke-width="2" stroke-dasharray="3 2" />
+            <rect x="112" y="94" width="76" height="24" rx="4" fill="#020617" opacity="0.9" />
+            <text x="150" y="110" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800">PHEX-01</text>
+            <text x="150" y="182" text-anchor="middle" fill="#93c5fd" font-size="10" font-weight="700">Plate Heat Exchanger</text>
+          </g>
+
+          <!-- Facility Water Circulation Pump (FWP) -->
+          <g id="comp-fwp" class="clickable-comp" onclick="inspectComponent('fwp')">
+            <circle cx="275" cy="80" r="22" fill="#0f172a" stroke="#00d2ff" stroke-width="2.5" />
+            <polygon points="268,70 287,80 268,90" fill="#00d2ff" />
+            <circle id="fwp-led" cx="275" cy="52" r="4.5" fill="#10b981" />
+            <text x="275" y="116" text-anchor="middle" fill="#e2e8f0" font-size="10.5" font-weight="700">FWP-01</text>
+            <text x="275" y="128" text-anchor="middle" fill="#94a3b8" font-size="9">Circ. Pump</text>
+          </g>
+
+          <!-- Data Hall Cooling Load (FWU / CDU / CRAC) -->
+          <g id="comp-load" class="clickable-comp" onclick="inspectComponent('load')">
+            <rect x="885" y="52" width="195" height="112" rx="8" fill="#111d33" stroke="#f59e0b" stroke-width="2" />
+            <text x="982" y="81" text-anchor="middle" fill="#fbbf24" font-size="12" font-weight="800">DATA HALL LOAD</text>
+            <text x="982" y="99" text-anchor="middle" fill="#cbd5e1" font-size="10.5">FWU / CDU / CRAC Units</text>
+            <rect x="905" y="113" width="155" height="36" rx="5" fill="#070d17" stroke="#334155" />
+            <text x="982" y="129" text-anchor="middle" fill="#38bdf8" font-size="10" font-family="monospace">ΔT: 7.0°C | ΔP: 1.5 bar</text>
+            <text x="982" y="143" text-anchor="middle" fill="#34d399" font-size="9.5" font-family="monospace" id="svg-phex-fouling">PHEX Fouling: 5%</text>
+          </g>
+
+          <!-- ================================================================
+               SIDE-STREAM BYPASS PIPING (CLEAN ROUTING OUTSIDE ALL TANKS)
+               ================================================================ -->
+          <!-- Tap Junction Dot on FWS Supply Header -->
+          <circle cx="340" cy="80" r="5" fill="#67e8f9" stroke="#0284c7" stroke-width="2" />
+
+          <!-- Inlet Pipe: FWS Tap (340,80) -> Bridge over FWR -> V-01 (x=95) -> V-SAMPLE -> Sensor Manifold (260,348) -->
+          <path d="M 340 80 L 340 144 A 8 8 0 0 1 340 160 L 340 260 L 95 260 L 95 348 L 260 348"
+                stroke="#0284c7" stroke-width="6" fill="none" stroke-linejoin="round" />
+          <path id="flow-bypass-in" d="M 340 80 L 340 144 A 8 8 0 0 1 340 160 L 340 260 L 95 260 L 95 348 L 260 348"
+                stroke="#67e8f9" stroke-width="2.2" fill="none" class="flow-dash" />
+
+          <!-- Main Bypass Pipe: Sensor Manifold (485,348) -> Rotameter (Bottom-to-Top) -> Injection Quills -> V-02 -> FWR Return (855,152) -->
+          <path d="M 485 348 L 550 348 L 550 260 L 620 260 L 620 376 L 855 376 L 855 152"
+                stroke="#0369a1" stroke-width="6" fill="none" stroke-linejoin="round" />
+          <path id="flow-bypass-main" d="M 485 348 L 550 348 L 550 260 L 620 260 L 620 376 L 855 376 L 855 152"
+                stroke="#38bdf8" stroke-width="2.2" fill="none" class="flow-dash" />
+
+          <!-- Return Junction Dot on FWR Return Header -->
+          <circle cx="855" cy="152" r="5" fill="#fdba74" stroke="#c2410c" stroke-width="2" />
+
+          <!-- ================================================================
+               SIDE-STREAM SKID COMPONENTS
+               ================================================================ -->
+          <!-- Inlet Isolation Valve (V-01) on Vertical Inlet Line (x=95) -->
+          <g id="comp-v01" class="clickable-comp" onclick="toggleValve('v01')">
+            <polygon points="83,288 107,288 95,304" fill="#10b981" id="v01-top" stroke="#020617" stroke-width="1.5"/>
+            <polygon points="83,320 107,320 95,304" fill="#10b981" id="v01-bot" stroke="#020617" stroke-width="1.5"/>
+            <rect x="114" y="292" width="68" height="24" rx="4" fill="#070d17" stroke="#334155" />
+            <text x="148" y="303" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="700">V-01 IN</text>
+            <text x="148" y="313" text-anchor="middle" fill="#34d399" font-size="8.5" font-family="monospace" id="v01-lbl">OPEN</text>
+          </g>
+
+          <!-- Sampling Valve (V-SAMPLE) on Horizontal Inlet Line Before Sensor Manifold -->
+          <g id="comp-sample" class="clickable-comp" onclick="drawWaterSample()">
+            <line x1="168" y1="348" x2="168" y2="376" stroke="#64748b" stroke-width="5" />
+            <rect x="156" y="358" width="24" height="7" rx="2" fill="#ef4444" />
+            <text x="168" y="391" text-anchor="middle" fill="#f87171" font-size="9.5" font-weight="700">V-SAMPLE</text>
+            <text x="168" y="402" text-anchor="middle" fill="#94a3b8" font-size="8.5">(Klik Uji Lab)</text>
+          </g>
+
+          <!-- Online Sensor Manifold (FS-01, pH, EC, C.I) -->
+          <g id="comp-sensors" class="clickable-comp" onclick="inspectComponent('sensors')">
+            <rect x="260" y="314" width="225" height="68" rx="8" fill="#0d182b" stroke="#38bdf8" stroke-width="1.8" />
+            <text x="372" y="330" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="700" font-family="monospace">ONLINE SENSOR MANIFOLD</text>
+            <!-- Individual Sensor Badges -->
+            <rect x="270" y="338" width="48" height="34" rx="4" fill="#070d17" stroke="#334155" />
+            <text x="294" y="351" text-anchor="middle" fill="#94a3b8" font-size="8.5">FS-01</text>
+            <text x="294" y="365" text-anchor="middle" fill="#34d399" font-size="9" font-weight="700" id="svg-fs01">OK</text>
+
+            <rect x="323" y="338" width="48" height="34" rx="4" fill="#070d17" stroke="#334155" />
+            <text x="347" y="351" text-anchor="middle" fill="#94a3b8" font-size="8.5">pH</text>
+            <text x="347" y="365" text-anchor="middle" fill="#34d399" font-size="9.5" font-weight="700" id="svg-ph">8.9</text>
+
+            <rect x="376" y="338" width="52" height="34" rx="4" fill="#070d17" stroke="#334155" />
+            <text x="402" y="351" text-anchor="middle" fill="#94a3b8" font-size="8.5">EC µS</text>
+            <text x="402" y="365" text-anchor="middle" fill="#38bdf8" font-size="9.5" font-weight="700" id="svg-ec">480</text>
+
+            <rect x="433" y="338" width="44" height="34" rx="4" fill="#070d17" stroke="#334155" />
+            <text x="455" y="351" text-anchor="middle" fill="#94a3b8" font-size="8.5">C.I</text>
+            <text x="455" y="365" text-anchor="middle" fill="#10b981" font-size="9.5" font-weight="700" id="svg-ci-ppm">320</text>
+          </g>
+
+          <!-- Rotameter (FI-01) with Animated Red Float (Flow Bottom -> Top) -->
+          <g id="comp-rotameter" class="clickable-comp" onclick="inspectComponent('rotameter')">
+            <rect x="536" y="274" width="28" height="80" rx="6" fill="rgba(56, 189, 248, 0.14)" stroke="#94a3b8" stroke-width="2" />
+            <!-- Scale ticks -->
+            <line x1="539" y1="286" x2="546" y2="286" stroke="#cbd5e1" stroke-width="1" />
+            <line x1="539" y1="300" x2="548" y2="300" stroke="#cbd5e1" stroke-width="1" />
+            <line x1="539" y1="314" x2="546" y2="314" stroke="#cbd5e1" stroke-width="1" />
+            <line x1="539" y1="328" x2="548" y2="328" stroke="#cbd5e1" stroke-width="1" />
+            <line x1="539" y1="342" x2="546" y2="342" stroke="#cbd5e1" stroke-width="1" />
+            <!-- Animated Red Float -->
+            <polygon id="rotameter-float" points="541,309 559,309 556,319 544,319" fill="#ef4444" stroke="#fecaca" stroke-width="1" style="transition: transform 0.4s ease;" />
+            <text x="514" y="288" text-anchor="middle" fill="#e2e8f0" font-size="9.5" font-weight="700">FI-01</text>
+            <text x="550" y="370" text-anchor="middle" fill="#38bdf8" font-size="9.5" font-family="monospace" id="svg-flow-val">350 L/h</text>
+          </g>
+
+          <!-- Y-Strainer & Injection Quills -->
+          <g id="comp-injection" class="clickable-comp" onclick="inspectComponent('injection')">
+            <rect x="655" y="359" width="135" height="34" rx="6" fill="#0d182b" stroke="#64748b" stroke-width="1.5" />
+            <text x="722" y="374" text-anchor="middle" fill="#e2e8f0" font-size="9.5" font-weight="700">INJECTION QUILLS</text>
+            <text x="722" y="386" text-anchor="middle" fill="#94a3b8" font-size="8.5">&amp; Y-Strainer / Check Valve</text>
+          </g>
+
+          <!-- Outlet Isolation Valve (V-02) -->
+          <g id="comp-v02" class="clickable-comp" onclick="toggleValve('v02')">
+            <polygon points="843,280 867,280 855,296" fill="#10b981" id="v02-top" stroke="#020617" stroke-width="1.5"/>
+            <polygon points="843,312 867,312 855,296" fill="#10b981" id="v02-bot" stroke="#020617" stroke-width="1.5"/>
+            <rect x="876" y="284" width="70" height="24" rx="4" fill="#070d17" stroke="#334155" />
+            <text x="911" y="295" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="700">V-02 OUT</text>
+            <text x="911" y="305" text-anchor="middle" fill="#34d399" font-size="8.5" font-family="monospace" id="v02-lbl">OPEN</text>
+          </g>
+
+          <!-- ================================================================
+               CHEMICAL DOSING LINES (BIOCIDE = MAGENTA, C.I = EMERALD)
+               ================================================================ -->
+          <!-- Biocide Dosing Line (Pump -> Injection Quill) -->
+          <path d="M 382 466 L 382 422 L 690 422 L 690 393" stroke="#86198f" stroke-width="4" fill="none" stroke-linejoin="round" />
+          <path id="flow-bio-dose" d="M 382 466 L 382 422 L 690 422 L 690 393" stroke="#f0abfc" stroke-width="2" fill="none" class="flow-dash-fast flow-paused" />
+
+          <!-- Cor. Inhi Dosing Line (Pump -> Injection Quill) -->
+          <path d="M 922 466 L 922 422 L 755 422 L 755 393" stroke="#065f46" stroke-width="4" fill="none" stroke-linejoin="round" />
+          <path id="flow-ci-dose" d="M 922 466 L 922 422 L 755 422 L 755 393" stroke="#6ee7b7" stroke-width="2" fill="none" class="flow-dash-fast flow-paused" />
+
+          <!-- Suction Lines (Day Tank -> Pulsatron Pump) with Flow Animation -->
+          <path d="M 318 498 L 352 498" stroke="#86198f" stroke-width="4" fill="none" />
+          <path id="flow-bio-suction" d="M 318 498 L 352 498" stroke="#f0abfc" stroke-width="2" fill="none" class="flow-dash-fast flow-paused" />
+
+          <path d="M 858 498 L 892 498" stroke="#065f46" stroke-width="4" fill="none" />
+          <path id="flow-ci-suction" d="M 858 498 L 892 498" stroke="#6ee7b7" stroke-width="2" fill="none" class="flow-dash-fast flow-paused" />
+
+          <!-- ================================================================
+               DAY TANKS & PULSATRON METERING PUMPS
+               ================================================================ -->
+          <!-- BIOCIDE DAY TANK (x=228..318, y=438..532 — Completely Clear of Inlet Pipe) -->
+          <g id="comp-bio_tank" class="clickable-comp" onclick="inspectComponent('bio_tank')">
+            <rect x="228" y="438" width="90" height="94" rx="6" fill="url(#tankGrad)" stroke="#d946ef" stroke-width="2" />
+            <!-- Liquid Fill -->
+            <rect id="bio-tank-fill" x="231" y="465" width="84" height="64" rx="3" fill="rgba(217, 70, 239, 0.55)" style="transition: all 0.4s ease;" />
+            <!-- Level Marks: 90% HH (y=450) & 10% LL (y=520) -->
+            <line x1="228" y1="450" x2="238" y2="450" stroke="#fbbf24" stroke-width="1.5" />
+            <line x1="228" y1="520" x2="238" y2="520" stroke="#f87171" stroke-width="1.5" />
+            <text x="273" y="458" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="800">BIOCIDE</text>
+            <text x="273" y="470" text-anchor="middle" fill="#e2e8f0" font-size="8.5">DAY TANK</text>
+            <text x="273" y="502" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="800" font-family="monospace" id="svg-bio-lvl">72%</text>
+          </g>
+
+          <!-- PULSAtron BIOCIDE PUMP (Left) -->
+          <g id="comp-bio_pump" class="clickable-comp" onclick="inspectComponent('bio_pump')">
+            <rect x="352" y="466" width="60" height="64" rx="6" fill="#1e3a8a" stroke="#60a5fa" stroke-width="2" />
+            <rect x="358" y="472" width="48" height="24" rx="3" fill="#0f172a" />
+            <circle id="bio-pump-led" cx="382" cy="484" r="5" fill="#475569" />
+            <text x="382" y="511" text-anchor="middle" fill="#e0f2fe" font-size="8.5" font-weight="800">PULSAtron</text>
+            <text x="382" y="523" text-anchor="middle" fill="#f0abfc" font-size="8" font-weight="700">BIOCIDE</text>
+          </g>
+
+          <!-- COR. INHI DAY TANK (x=768..858, y=438..532) -->
+          <g id="comp-ci_tank" class="clickable-comp" onclick="inspectComponent('ci_tank')">
+            <rect x="768" y="438" width="90" height="94" rx="6" fill="url(#tankGrad)" stroke="#10b981" stroke-width="2" />
+            <!-- Liquid Fill -->
+            <rect id="ci-tank-fill" x="771" y="462" width="84" height="67" rx="3" fill="rgba(16, 185, 129, 0.55)" style="transition: all 0.4s ease;" />
+            <!-- Level Marks: 90% HH (y=450) & 10% LL (y=520) -->
+            <line x1="768" y1="450" x2="778" y2="450" stroke="#fbbf24" stroke-width="1.5" />
+            <line x1="768" y1="520" x2="778" y2="520" stroke="#f87171" stroke-width="1.5" />
+            <text x="813" y="458" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="800">COR. INHI</text>
+            <text x="813" y="470" text-anchor="middle" fill="#e2e8f0" font-size="8.5">DAY TANK</text>
+            <text x="813" y="502" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="800" font-family="monospace" id="svg-ci-lvl">76%</text>
+          </g>
+
+          <!-- PULSAtron COR. INHI PUMP (Right) -->
+          <g id="comp-ci_pump" class="clickable-comp" onclick="inspectComponent('ci_pump')">
+            <rect x="892" y="466" width="60" height="64" rx="6" fill="#1e3a8a" stroke="#60a5fa" stroke-width="2" />
+            <rect x="898" y="472" width="48" height="24" rx="3" fill="#0f172a" />
+            <circle id="ci-pump-led" cx="922" cy="484" r="5" fill="#475569" />
+            <text x="922" y="511" text-anchor="middle" fill="#e0f2fe" font-size="8.5" font-weight="800">PULSAtron</text>
+            <text x="922" y="523" text-anchor="middle" fill="#6ee7b7" font-size="8" font-weight="700">COR. INHI</text>
+          </g>
+
+          <!-- ================================================================
+               REAR EXTERNAL TOP-UP SYSTEM (2x DELIVERY PUMPS + EXTERNAL DRUMS)
+               ================================================================ -->
+          <!-- Top-Up Piping: External Biocide Drum -> Bi Delivery Pump -> Biocide Day Tank -->
+          <path d="M 160 611 L 273 611 L 273 532" stroke="#86198f" stroke-width="4.5" fill="none" stroke-linejoin="round" />
+          <path id="flow-bi-topup" d="M 160 611 L 273 611 L 273 532" stroke="#f0abfc" stroke-width="2" fill="none" class="flow-dash-fast flow-paused" />
+
+          <!-- External Biocide Drum -->
+          <g id="comp-ext-bio" class="clickable-comp" onclick="inspectComponent('rear_topup')">
+            <rect x="58" y="578" width="102" height="66" rx="8" fill="#1e1b4b" stroke="#d946ef" stroke-width="1.8" />
+            <text x="109" y="606" text-anchor="middle" fill="#f0abfc" font-size="10" font-weight="800">EXT. BIOCIDE</text>
+            <text x="109" y="621" text-anchor="middle" fill="#cbd5e1" font-size="9">Drum / IBC Tote</text>
+          </g>
+
+          <!-- Bi Delivery Pump (Rear) -->
+          <g id="comp-rear_topup" class="clickable-comp" onclick="inspectComponent('rear_topup')">
+            <circle cx="215" cy="611" r="19" fill="#0f172a" stroke="#d946ef" stroke-width="2.2" />
+            <polygon points="209,603 225,611 209,619" fill="#d946ef" />
+            <circle id="bi-deliv-led" cx="215" cy="585" r="4.5" fill="#475569" />
+            <text x="345" y="608" text-anchor="middle" fill="#f0abfc" font-size="10" font-weight="700">Bi DELIVERY PUMP</text>
+            <text x="345" y="621" text-anchor="middle" fill="#94a3b8" font-size="9">(Rear Top-Up)</text>
+          </g>
+
+          <!-- Top-Up Piping: External C.I Drum -> C.I Delivery Pump -> C.I Day Tank -->
+          <path d="M 960 611 L 813 611 L 813 532" stroke="#065f46" stroke-width="4.5" fill="none" stroke-linejoin="round" />
+          <path id="flow-ci-topup" d="M 960 611 L 813 611 L 813 532" stroke="#6ee7b7" stroke-width="2" fill="none" class="flow-dash-fast flow-paused" />
+
+          <!-- External C.I Drum -->
+          <g id="comp-ext-ci" class="clickable-comp" onclick="inspectComponent('rear_topup')">
+            <rect x="960" y="578" width="102" height="66" rx="8" fill="#064e3b" stroke="#10b981" stroke-width="1.8" />
+            <text x="1011" y="606" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="800">EXT. C.I DRUM</text>
+            <text x="1011" y="621" text-anchor="middle" fill="#cbd5e1" font-size="9">Drum / IBC Tote</text>
+          </g>
+
+          <!-- C.I Delivery Pump (Rear) -->
+          <g id="comp-ci-deliv" class="clickable-comp" onclick="inspectComponent('rear_topup')">
+            <circle cx="885" cy="611" r="19" fill="#0f172a" stroke="#10b981" stroke-width="2.2" />
+            <polygon points="891,603 875,611 891,619" fill="#10b981" />
+            <circle id="ci-deliv-led" cx="885" cy="585" r="4.5" fill="#475569" />
+            <text x="735" y="608" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="700">C.I DELIVERY PUMP</text>
+            <text x="735" y="621" text-anchor="middle" fill="#94a3b8" font-size="9">(Rear Top-Up)</text>
+          </g>
+
+        </svg>
+      </div>
+
+      <!-- Legend -->
+      <div class="pid-legend">
+        <span class="legend-item"><span class="legend-swatch" style="background: var(--fws-cyan);"></span> FWS Supply (4.5 bar)</span>
+        <span class="legend-item"><span class="legend-swatch" style="background: var(--fwr-amber);"></span> FWR Return (3.0 bar)</span>
+        <span class="legend-item"><span class="legend-swatch" style="background: var(--bio-magenta);"></span> Biocide Line</span>
+        <span class="legend-item"><span class="legend-swatch" style="background: var(--ci-emerald);"></span> Cor. Inhibitor Line</span>
+        <span class="legend-item"><span class="legend-swatch" style="background: var(--primary-cw);"></span> Primary Condenser Water</span>
+      </div>
+    </section>
+
+    <!-- RIGHT: MCGS PHYSICAL CONTROL PANEL REPLICA & LIVE TELEMETRY -->
+    <aside class="control-sidebar">
+
+      <!-- MCGS Control Panel -->
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">MCGS Local Control Panel</div>
+          <span class="panel-hint">A1-CD-CHU-A8</span>
+        </div>
+
+        <div class="mcgs-body">
+          <!-- Selector Switches -->
+          <div class="switch-grid">
+            <!-- Cor Inhi M-O-A -->
+            <div class="switch-card">
+              <div class="switch-plate">Cor Inhi (M-O-A)</div>
+              <div class="rotary-group" id="sw-ci">
+                <button class="rotary-btn" onclick="setSwitch('ci', 'M')">M</button>
+                <button class="rotary-btn" onclick="setSwitch('ci', 'O')">O</button>
+                <button class="rotary-btn active-A" onclick="setSwitch('ci', 'A')">A</button>
+              </div>
+              <div class="switch-sub" id="lbl-ci-mode">AUTO (Target 260–360 ppm)</div>
+            </div>
+
+            <!-- Biocide M-O-A -->
+            <div class="switch-card">
+              <div class="switch-plate">Biocide (M-O-A)</div>
+              <div class="rotary-group" id="sw-bio">
+                <button class="rotary-btn" onclick="setSwitch('bio', 'M')">M</button>
+                <button class="rotary-btn" onclick="setSwitch('bio', 'O')">O</button>
+                <button class="rotary-btn active-A" onclick="setSwitch('bio', 'A')">A</button>
+              </div>
+              <div class="switch-sub" id="lbl-bio-mode">AUTO (Shock &gt; 45% Risk)</div>
+            </div>
+
+            <!-- C.I Delivery O-S -->
+            <div class="switch-card">
+              <div class="switch-plate">C.I Delivery (O-S)</div>
+              <div class="rotary-group" id="sw-ci-deliv">
+                <button class="rotary-btn active-O" onclick="setDelivery('ci', false)">O</button>
+                <button class="rotary-btn" onclick="setDelivery('ci', true)">S</button>
+              </div>
+              <div class="switch-sub">Top-Up Rear Pump (Stop 90%)</div>
+            </div>
+
+            <!-- Bi Delivery O-S -->
+            <div class="switch-card">
+              <div class="switch-plate">Bi Delivery (O-S)</div>
+              <div class="rotary-group" id="sw-bi-deliv">
+                <button class="rotary-btn active-O" onclick="setDelivery('bio', false)">O</button>
+                <button class="rotary-btn" onclick="setDelivery('bio', true)">S</button>
+              </div>
+              <div class="switch-sub">Top-Up Rear Pump (Stop 90%)</div>
+            </div>
+          </div>
+
+          <!-- Red ALARM Lamp & Ack Button -->
+          <div class="alarm-row">
+            <div class="alarm-lamp-wrap">
+              <div class="alarm-lamp" id="mcgs-alarm-lamp"></div>
+              <div class="alarm-info">
+                <strong>ALARM LAMP</strong>
+                <span id="alarm-reason">Tidak ada alarm aktif</span>
+              </div>
+            </div>
+            <button class="btn-ack" onclick="acknowledgeAlarm()">ACK / RESET</button>
+          </div>
+
+          <!-- PULSAtron Stroke Speed Sliders -->
+          <div class="stroke-box">
+            <div class="stroke-row">
+              <div class="stroke-head">
+                <span style="color: #6ee7b7;">PULSAtron Cor. Inhi Stroke</span>
+                <span id="val-ci-stroke" style="font-family: monospace;">70%</span>
+              </div>
+              <input type="range" min="10" max="100" value="70" oninput="setStroke('ci', this.value)" />
+            </div>
+            <div class="stroke-row">
+              <div class="stroke-head">
+                <span style="color: #f0abfc;">PULSAtron Biocide Stroke</span>
+                <span id="val-bio-stroke" style="font-family: monospace;">80%</span>
+              </div>
+              <input type="range" min="10" max="100" value="80" oninput="setStroke('bio', this.value)" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live Water Quality Telemetry -->
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Live Water Quality Telemetry</div>
+          <span class="panel-hint">Real-Time</span>
+        </div>
+        <div class="telemetry-grid">
+          <div class="metric-card">
+            <span class="metric-label">Bypass Flow (FI-01)</span>
+            <span class="metric-val ok" id="tel-flow">350 L/h</span>
+            <span class="metric-target">Min Interlock: 50 L/h</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">ΔP Supply–Return</span>
+            <span class="metric-val ok" id="tel-dp">1.50 bar</span>
+            <span class="metric-target">FWS 4.5 → FWR 3.0</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">pH Water</span>
+            <span class="metric-val ok" id="tel-ph">8.90</span>
+            <span class="metric-target">Target: 8.5 – 9.5</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Conductivity (EC)</span>
+            <span class="metric-val" id="tel-ec">480 µS/cm</span>
+            <span class="metric-target">Max: 1500 µS/cm</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Inhibitor Residual</span>
+            <span class="metric-val ok" id="tel-ci">320 ppm</span>
+            <span class="metric-target">Target: 250 – 400 ppm</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Bio-Activity / Slime</span>
+            <span class="metric-val ok" id="tel-bio">18%</span>
+            <span class="metric-target">Shock Trigger: &gt;45%</span>
+          </div>
+        </div>
+      </section>
+
+    </aside>
+  </main>
+
+  <!-- ========================================================================
+       BOTTOM TABBED INFORMATION & DIAGNOSTICS DOCK
+       ======================================================================== -->
+  <section class="panel bottom-dock">
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="openTab('tab-inspector', this)">1. Penjelasan Komponen (Inspector)</button>
+      <button class="tab-btn" onclick="openTab('tab-logic', this)">2. Cara Kerja &amp; Interlock Sistem</button>
+      <button class="tab-btn" onclick="openTab('tab-logs', this)">3. Event &amp; Alarm Log</button>
+    </div>
+
+    <!-- TAB 1: COMPONENT INSPECTOR -->
+    <div id="tab-inspector" class="tab-content active">
+      <div class="quick-comp-bar" id="quick-comp-bar">
+        <button class="chip-btn active" onclick="inspectComponent('phex')">PHEX-01</button>
+        <button class="chip-btn" onclick="inspectComponent('fwp')">FWP Pump</button>
+        <button class="chip-btn" onclick="inspectComponent('sensors')">Sensor Manifold</button>
+        <button class="chip-btn" onclick="inspectComponent('rotameter')">Rotameter (FI-01)</button>
+        <button class="chip-btn" onclick="inspectComponent('injection')">Injection Quills</button>
+        <button class="chip-btn" onclick="inspectComponent('ci_pump')">Cor. Inhi Pump</button>
+        <button class="chip-btn" onclick="inspectComponent('bio_pump')">Biocide Pump</button>
+        <button class="chip-btn" onclick="inspectComponent('rear_topup')">2x Rear Delivery Pumps</button>
+      </div>
+      <div class="inspector-grid" id="inspector-body">
+        <!-- Populated dynamically by JS -->
+      </div>
+    </div>
+
+    <!-- TAB 2: CARA KERJA & INTERLOCK SISTEM -->
+    <div id="tab-logic" class="tab-content">
+      <div class="inspector-grid">
+        <div class="info-box">
+          <h4>Mengapa Tapping FWS → FWR Bisa Mengalir Tanpa Pompa?</h4>
+          <p>
+            Skid dosing <strong>A1-CD-CHU-A8</strong> memanfaatkan beda tekanan (<strong>ΔP</strong>) alami antara
+            pipa header <strong>Facility Water Supply (4.5 bar)</strong> dan <strong>Facility Water Return (3.0 bar)</strong>.
+            Dengan ΔP sebesar 1.5 bar, sebagian kecil air (±350 L/h) mengalir otomatis melewati valve inlet V-01, titik sampling,
+            sensor online, rotameter, lalu menerima injeksi chemical sebelum kembali ke pipa Return untuk bercampur ke seluruh loop.
+          </p>
+        </div>
+        <div class="info-box">
+          <h4>Kenapa PHEX Sangat Sensitif Terhadap Chemical?</h4>
+          <p>
+            Berbeda dengan tube Chiller yang diameternya lebih besar, <strong>PHEX (Plate Heat Exchanger)</strong>
+            memiliki celah antar pelat (<em>corrugated channels</em>) yang sangat sempit (2–4 mm).
+            <strong>Corrosion Inhibitor</strong> mencegah karat/lumpur besi (Fe) menyumbat pelat, sedangkan
+            <strong>Biocide</strong> mencegah pertumbuhan lendir bakteri (<em>bio-film/slime</em>) yang bisa
+            menurunkan efisiensi perpindahan panas PHEX secara drastis.
+          </p>
+        </div>
+        <div class="info-box">
+          <h4>Fungsi 2 Pompa Belakang (Delivery / Top-Up)</h4>
+          <p>
+            Di bagian belakang skid terdapat 2 pompa transfer (<strong>C.I Delivery</strong> &amp; <strong>Bi Delivery</strong>).
+            Fungsinya untuk mengisi ulang (<em>top-up</em>) Day Tank di dalam skid dari drum/IBC chemical eksternal
+            secara aman tanpa operator harus menuang chemical berbahaya secara manual. Dilengkapi <strong>Auto-Stop di level 90%</strong>
+            untuk mencegah tumpahan (<em>overflow</em>).
+          </p>
+        </div>
+        <div class="info-box">
+          <h4>Safety Interlock Sistem (Proteksi Otomatis)</h4>
+          <ul>
+            <li><strong>No-Flow Interlock (FS-01):</strong> Jika aliran bypass &lt; 50 L/h (valve V-01 / V-02 tertutup atau tidak ada ΔP), kedua pompa PULSAtron langsung terkunci (<em>locked out</em>) agar chemical tidak mengendap pekat di pipa mati.</li>
+            <li><strong>Low-Low Tank Interlock (≤ 10%):</strong> Pompa dosing berhenti otomatis + Lampu ALARM merah menyala untuk mencegah pompa jalan kering (<em>dry-run</em>).</li>
+            <li><strong>High-Level Auto-Stop (90%):</strong> Pompa Delivery belakang otomatis berhenti saat Day Tank penuh.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: EVENT & ALARM LOG -->
+    <div id="tab-logs" class="tab-content">
+      <div class="log-box" id="event-log-box">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+  </section>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- ========================================================================
+       SCADA SIMULATION ENGINE (PURE JAVASCRIPT — ZERO DEPENDENCIES)
+       ======================================================================== -->
+  <script>
+    /* ========================================================================
+       1. SYSTEM STATE
+       ======================================================================== */
+    const state = {
+      // Main loop
+      fwpRunning: true,
+      fwsPressure: 4.5,
+      fwrPressure: 3.0,
+
+      // Side-stream valves & flow
+      v01Open: true,
+      v02Open: true,
+      bypassFlow: 350, // L/h
+
+      // Control panel switches
+      ciMode: 'A',      // 'M', 'O', 'A'
+      bioMode: 'A',     // 'M', 'O', 'A'
+      ciDelivery: false,
+      bioDelivery: false,
+
+      // Pulsatron stroke speeds (%)
+      ciStroke: 70,
+      bioStroke: 80,
+
+      // Running status of dosing pumps
+      ciPumpRunning: false,
+      bioPumpRunning: false,
+      ciAutoActive: false,
+      bioAutoActive: false,
+
+      // Day tank levels (%)
+      ciTankLevel: 76,
+      bioTankLevel: 72,
+
+      // Water quality telemetry
+      ph: 8.9,
+      ec: 480,
+      ciPpm: 320,      // Target 250-400 ppm
+      bioRisk: 18,     // % Slime risk (Trigger > 45%)
+      phexFouling: 5,  // %
+
+      // Alarms
+      activeAlarms: [],
+      alarmAcked: false
+    };
+
+    /* ========================================================================
+       2. COMPONENT INSPECTOR KNOWLEDGE BASE (INDONESIAN)
+       ======================================================================== */
+    const componentDocs = {
+      phex: {
+        title: 'PHEX-01 (Plate Heat Exchanger)',
+        fungsi: 'Menukar panas dari air Facility Water (Closed-Loop) ke air pendingin primer (Condenser/Cooling Tower) tanpa mencampur kedua fluida.',
+        caraKerja: 'Terdiri dari tumpukan pelat stainless steel bergelombang (corrugated plates). Air FWR hangat (25°C) masuk, melepas panas ke sisi primer, dan keluar sebagai FWS dingin (18°C).',
+        parameter: 'ΔT Normal: 5–7°C • ΔP Pelat: 0.5–1.0 bar • Sangat rentan terhadap Bio-Fouling & endapan karat.',
+        tips: 'Pantau approach temperature dan fouling index. Jika bio-fouling tinggi, celah pelat 2–4 mm bisa cepat tersumbat.'
+      },
+      fwp: {
+        title: 'FWP-01 (Facility Water Circulation Pump)',
+        fungsi: 'Mensirkulasikan air pada sistem closed-loop dari PHEX menuju Data Hall (FWU/CDU/CRAC) dan kembali lagi.',
+        caraKerja: 'Menciptakan tekanan Supply (FWS) sekitar 4.5 bar dan tekanan Return (FWR) sekitar 3.0 bar. Beda tekanan (ΔP = 1.5 bar) inilah yang mendorong aliran bypass ke skid dosing.',
+        parameter: 'Tekanan Discharge: 4.5 bar • ΔP Header: 1.5 bar.',
+        tips: 'Pastikan FWP beroperasi normal agar aliran side-stream ke skid dosing tetap terjaga.'
+      },
+      load: {
+        title: 'Data Hall Cooling Load (FWU / CDU / CRAC)',
+        fungsi: 'Menyerap panas dari server rack di ruang Data Hall menggunakan air dingin dari FWS Header.',
+        caraKerja: 'Air dingin 18°C masuk ke coil pendingin unit FWU/CDU, menyerap panas IT, lalu keluar menuju pipa FWR Return pada suhu ±25°C.',
+        parameter: 'Supply: 18°C • Return: 25°C.',
+        tips: 'Kualitas air closed-loop yang buruk dapat menyumbat micro-channel CDU dan control valve.'
+      },
+      sensors: {
+        title: 'Online Sensor Manifold (FS-01, pH, EC, C.I)',
+        fungsi: 'Memantau kualitas air closed-loop dan status aliran bypass secara real-time 24/7 untuk umpan balik ke PLC/MCGS.',
+        caraKerja: 'Air bypass dari jalur inlet langsung melewati probe pH, Conductivity (EC), sensor inhibitor, dan Flow Switch (FS-01) yang berfungsi sebagai safety interlock utama.',
+        parameter: 'pH: 8.5–9.5 • EC: < 1500 µS/cm • Inhibitor: 250–400 ppm • FS-01: Flow > 50 L/h.',
+        tips: 'Lakukan kalibrasi probe pH & EC secara berkala dan bandingkan dengan hasil tes lab dari V-SAMPLE.'
+      },
+      rotameter: {
+        title: 'Rotameter (FI-01 — Visual Flow Indicator)',
+        fungsi: 'Menunjukkan laju aliran air bypass (L/h) secara visual menggunakan pelampung (float) merah di dalam tabung transparan.',
+        caraKerja: 'Air masuk dari bawah ke atas tabung rotameter. Semakin besar aliran bypass yang melewati skid, semakin tinggi pelampung merah terangkat. Jika aliran 0, pelampung jatuh ke dasar.',
+        parameter: 'Aliran Normal: 250 – 450 L/h • Batas Minimum Interlock: 50 L/h.',
+        tips: 'Cek posisi pelampung merah setiap patroli harian. Jika pelampung di bawah, pastikan valve isolasi V-01 dan V-02 terbuka penuh serta pompa FWP beroperasi.'
+      },
+      injection: {
+        title: 'Injection Quills, Check Valve & Y-Strainer',
+        fungsi: 'Titik injeksi chemical Biocide & Corrosion Inhibitor ke dalam aliran bypass sebelum masuk kembali ke pipa FWR Return.',
+        caraKerja: 'Dilengkapi check valve (katup searah) agar air bertekanan dari pipa header tidak mengalir balik (backflow) ke pompa dosing atau tangki chemical.',
+        parameter: 'Tekanan balik (Backpressure): ±3.0 bar (mengikuti FWR Return).',
+        tips: 'Bersihkan Y-Strainer secara berkala dan pastikan tidak ada kebocoran pada sambungan tubing injeksi.'
+      },
+      ci_pump: {
+        title: 'PULSAtron Cor. Inhi Metering Pump',
+        fungsi: 'Menginjeksikan bahan kimia Corrosion Inhibitor secara presisi untuk melindungi pipa dan pelat PHEX dari korosi/karat.',
+        caraKerja: 'Pompa diafragma elektronik yang bekerja dengan denyutan (stroke). Pada mode AUTO (A), menyala otomatis saat kadar C.I < 260 ppm dan berhenti di 360 ppm.',
+        parameter: 'Target Residual: 250–400 ppm • Stroke Rate: 10–100%.',
+        tips: 'Pastikan tidak ada udara terjebak (air-lock) di head pompa setelah melakukan pengisian ulang tangki.'
+      },
+      bio_pump: {
+        title: 'PULSAtron Biocide Metering Pump',
+        fungsi: 'Menginjeksikan Biocide (Non-oxidizing) untuk membasmi bakteri, alga, dan lendir (bio-film) di dalam closed-loop PHEX.',
+        caraKerja: 'Bekerja secara shock-dosing berkala atau otomatis pada mode AUTO (A) ketika risiko Bio-Activity melebihi 45% hingga turun di bawah 15%.',
+        parameter: 'Bio-Activity Normal: < 30% • Shock Trigger: > 45%.',
+        tips: 'Dosing Biocide sangat krusial di PHEX untuk mencegah penurunan performa cooling akibat lapisan lendir.'
+      },
+      bio_tank: {
+        title: 'Biocide Day Tank (Tangki Harian Skid)',
+        fungsi: 'Menampung stok harian chemical Biocide di dalam skid untuk disedot oleh pompa PULSAtron.',
+        caraKerja: 'Dilengkapi sensor level (HH 90% auto-stop top-up, LL 10% dry-run lock). Jika menyentuh LL (≤10%), alarm menyala dan pompa dosing dikunci.',
+        parameter: 'Level Normal: 30% – 85% • Auto-Stop Top-Up: 90%.',
+        tips: 'Jika level rendah, putar saklar "Bi Delivery" ke posisi S untuk mengisi ulang dari drum eksternal.'
+      },
+      ci_tank: {
+        title: 'Cor. Inhi Day Tank (Tangki Harian Skid)',
+        fungsi: 'Menampung stok harian Corrosion Inhibitor di dalam skid untuk disedot oleh pompa PULSAtron.',
+        caraKerja: 'Dilengkapi proteksi dry-run pada level Low-Low (≤10%) dan auto-stop top-up pada level 90%.',
+        parameter: 'Level Normal: 30% – 85% • Auto-Stop Top-Up: 90%.',
+        tips: 'Gunakan saklar "C.I Delivery" ke posisi S di panel MCGS untuk top-up aman dari drum belakang.'
+      },
+      rear_topup: {
+        title: '2x Rear External Delivery / Top-Up Pumps',
+        fungsi: 'Memompa chemical dari Drum/IBC Tote eksternal di belakang skid menuju Day Tank di dalam skid.',
+        caraKerja: 'Diaktifkan melalui saklar "C.I Delivery (O-S)" dan "Bi Delivery (O-S)" pada panel MCGS. Memiliki interlock High-Level yang otomatis mematikan pompa di 90% agar tidak meluap.',
+        parameter: 'Laju pengisian cepat • Auto-Stop Level: 90%.',
+        tips: 'Selalu gunakan APD (sarung tangan nitril & kacamata safety) saat mengganti drum eksternal yang kosong.'
+      }
+    };
+
+    /* ========================================================================
+       3. UI HELPERS: LOGGING, TOASTS, TABS, INSPECTOR
+       ======================================================================== */
+    function addLog(type, message) {
+      const box = document.getElementById('event-log-box');
+      const now = new Date();
+      const timeStr = now.toTimeString().split(' ')[0];
+      const div = document.createElement('div');
+      div.className = 'log-entry';
+      div.innerHTML = `<span class="log-time">[${timeStr}]</span><span class="log-type ${type}">${type}</span><span>${message}</span>`;
+      box.prepend(div);
+      if (box.children.length > 60) box.removeChild(box.lastChild);
+    }
+
+    function showToast(message, variant = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = `toast ${variant}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.3s';
+        setTimeout(() => toast.remove(), 300);
+      }, 3400);
+    }
+
+    function openTab(tabId, btnEl) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById(tabId).classList.add('active');
+      if (btnEl) btnEl.classList.add('active');
+    }
+
+    function inspectComponent(key) {
+      const doc = componentDocs[key] || componentDocs.phex;
+      // Switch to Inspector tab automatically
+      const firstTabBtn = document.querySelector('.tab-btn');
+      openTab('tab-inspector', firstTabBtn);
+
+      // Update chip active state
+      document.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
+      const matchingChip = Array.from(document.querySelectorAll('.chip-btn')).find(
+        b => b.getAttribute('onclick').includes(`'${key}'`)
+      );
+      if (matchingChip) matchingChip.classList.add('active');
+
+      // Highlight selected SVG component
+      document.querySelectorAll('.clickable-comp').forEach(el => el.classList.remove('selected-comp'));
+      const svgComp = document.getElementById(`comp-${key}`);
+      if (svgComp) svgComp.classList.add('selected-comp');
+
+      // Render details
+      document.getElementById('inspector-body').innerHTML = `
+        <div class="info-box">
+          <h4>Komponen: ${doc.title}</h4>
+          <p>${doc.fungsi}</p>
+        </div>
+        <div class="info-box">
+          <h4>Cara Kerja</h4>
+          <p>${doc.caraKerja}</p>
+        </div>
+        <div class="info-box">
+          <h4>Parameter Normal</h4>
+          <p style="font-family: var(--font-mono); color: #34d399;">${doc.parameter}</p>
+        </div>
+        <div class="info-box">
+          <h4>Tips Teknisi Lapangan</h4>
+          <p>${doc.tips}</p>
+        </div>
+      `;
+    }
+
+    /* ========================================================================
+       4. CORE CONTROL & INTERLOCK EVALUATION (INSTANT RESPONSE)
+       ======================================================================== */
+    function evaluateFlowAndInterlocks(withNoise = false) {
+      const dp = state.fwpRunning ? (state.fwsPressure - state.fwrPressure) : 0;
+      if (state.v01Open && state.v02Open && dp > 0.2) {
+        const baseFlow = 350 * (dp / 1.5);
+        const jitter = withNoise ? (Math.random() * 6 - 3) : 0;
+        state.bypassFlow = Math.max(0, baseFlow + jitter);
+      } else {
+        state.bypassFlow = 0;
+      }
+
+      const alarms = [];
+      const noFlowTrip = state.bypassFlow < 50;
+      const ciTankLL = state.ciTankLevel <= 10;
+      const bioTankLL = state.bioTankLevel <= 10;
+
+      if (noFlowTrip) alarms.push('NO BYPASS FLOW (FS-01) — DOSING LOCKED');
+      if (ciTankLL) alarms.push('C.I DAY TANK LOW-LOW (≤10%) — DRY RUN LOCK');
+      if (bioTankLL) alarms.push('BIOCIDE DAY TANK LOW-LOW (≤10%) — DRY RUN LOCK');
+      if (state.phexFouling > 25) alarms.push('PHEX BIO-FOULING WARNING (>25%)');
+
+      const hasNewAlarm = alarms.some(a => !state.activeAlarms.includes(a));
+      if (hasNewAlarm) state.alarmAcked = false;
+      if (alarms.length === 0) state.alarmAcked = false;
+      state.activeAlarms = alarms;
+
+      // Auto Dosing Hysteresis Logic
+      // Cor. Inhi Auto: Start < 260 ppm, Stop >= 360 ppm
+      if (state.ciPpm < 260) state.ciAutoActive = true;
+      if (state.ciPpm >= 360) state.ciAutoActive = false;
+
+      // Biocide Auto: Start > 45% bio-risk, Stop <= 15%
+      if (state.bioRisk > 45) state.bioAutoActive = true;
+      if (state.bioRisk <= 15) state.bioAutoActive = false;
+
+      const wantCiRun = (state.ciMode === 'M') || (state.ciMode === 'A' && state.ciAutoActive);
+      const wantBioRun = (state.bioMode === 'M') || (state.bioMode === 'A' && state.bioAutoActive);
+
+      const prevCiRun = state.ciPumpRunning;
+      const prevBioRun = state.bioPumpRunning;
+
+      state.ciPumpRunning = wantCiRun && !noFlowTrip && !ciTankLL;
+      state.bioPumpRunning = wantBioRun && !noFlowTrip && !bioTankLL;
+
+      if (state.ciPumpRunning && !prevCiRun) {
+        addLog('ACTION', `PULSAtron COR. INHI PUMP START (${state.ciMode === 'A' ? 'AUTO' : 'MANUAL'})`);
+      }
+      if (!state.ciPumpRunning && prevCiRun) {
+        addLog('INFO', 'PULSAtron COR. INHI PUMP STOP');
+      }
+
+      if (state.bioPumpRunning && !prevBioRun) {
+        addLog('ACTION', `PULSAtron BIOCIDE PUMP START (${state.bioMode === 'A' ? 'AUTO SHOCK' : 'MANUAL'})`);
+      }
+      if (!state.bioPumpRunning && prevBioRun) {
+        addLog('INFO', 'PULSAtron BIOCIDE PUMP STOP');
+      }
+    }
+
+    /* ========================================================================
+       5. USER INTERACTIONS (VALVES, SWITCHES, SLIDERS, SCENARIOS)
+       ======================================================================== */
+    function toggleValve(which) {
+      if (which === 'v01') {
+        state.v01Open = !state.v01Open;
+        addLog('ACTION', `Inlet Isolation Valve V-01 diubah ke ${state.v01Open ? 'OPEN' : 'CLOSED'}`);
+        showToast(`Valve V-01 (Inlet) sekarang ${state.v01Open ? 'TERBUKA' : 'TERTUTUP'}`, state.v01Open ? 'ok' : 'alarm');
+      } else {
+        state.v02Open = !state.v02Open;
+        addLog('ACTION', `Outlet Isolation Valve V-02 diubah ke ${state.v02Open ? 'OPEN' : 'CLOSED'}`);
+        showToast(`Valve V-02 (Outlet) sekarang ${state.v02Open ? 'TERBUKA' : 'TERTUTUP'}`, state.v02Open ? 'ok' : 'alarm');
+      }
+      evaluateFlowAndInterlocks(false);
+      updateUI();
+    }
+
+    function drawWaterSample() {
+      if (state.bypassFlow < 20) {
+        showToast('Tidak ada aliran air di manifold! Buka V-01 & V-02 untuk mengambil sampel.', 'alarm');
+        return;
+      }
+      addLog('INFO', `Sampling V-SAMPLE diambil: pH=${state.ph.toFixed(2)}, EC=${Math.round(state.ec)} µS/cm, C.I=${Math.round(state.ciPpm)} ppm`);
+      showToast(`Sampel Air Lab: pH ${state.ph.toFixed(2)} | EC ${Math.round(state.ec)} µS/cm | C.I ${Math.round(state.ciPpm)} ppm`, 'ok');
+    }
+
+    function setSwitch(pump, mode) {
+      if (pump === 'ci') {
+        state.ciMode = mode;
+        updateRotaryUI('sw-ci', mode);
+        document.getElementById('lbl-ci-mode').textContent =
+          mode === 'A' ? 'AUTO (Target 260–360 ppm)' : mode === 'M' ? 'MANUAL FORCE RUN' : 'OFF (Standby)';
+        addLog('ACTION', `Selector Cor Inhi diputar ke mode [${mode}]`);
+      } else {
+        state.bioMode = mode;
+        updateRotaryUI('sw-bio', mode);
+        document.getElementById('lbl-bio-mode').textContent =
+          mode === 'A' ? 'AUTO (Shock > 45% Risk)' : mode === 'M' ? 'MANUAL FORCE RUN' : 'OFF (Standby)';
+        addLog('ACTION', `Selector Biocide diputar ke mode [${mode}]`);
+      }
+      evaluateFlowAndInterlocks(false);
+      updateUI();
+    }
+
+    function updateRotaryUI(containerId, activeVal) {
+      const btns = document.querySelectorAll(`#${containerId} .rotary-btn`);
+      btns.forEach(btn => {
+        btn.className = 'rotary-btn';
+        if (btn.textContent.trim() === activeVal) {
+          btn.classList.add(`active-${activeVal}`);
+        }
+      });
+    }
+
+    function setDelivery(pump, start) {
+      if (pump === 'ci') {
+        if (start && state.ciTankLevel >= 90) {
+          showToast('C.I Day Tank sudah penuh (≥90%). Top-up diblokir untuk cegah overflow.', 'info');
+          return;
+        }
+        state.ciDelivery = start;
+        updateRotaryUI('sw-ci-deliv', start ? 'S' : 'O');
+        addLog('ACTION', `Rear Top-Up Pump [C.I Delivery] ${start ? 'STARTED' : 'STOPPED'}`);
+      } else {
+        if (start && state.bioTankLevel >= 90) {
+          showToast('Biocide Day Tank sudah penuh (≥90%). Top-up diblokir untuk cegah overflow.', 'info');
+          return;
+        }
+        state.bioDelivery = start;
+        updateRotaryUI('sw-bi-deliv', start ? 'S' : 'O');
+        addLog('ACTION', `Rear Top-Up Pump [Bi Delivery] ${start ? 'STARTED' : 'STOPPED'}`);
+      }
+      updateUI();
+    }
+
+    function setStroke(pump, val) {
+      if (pump === 'ci') {
+        state.ciStroke = Number(val);
+        document.getElementById('val-ci-stroke').textContent = `${val}%`;
+      } else {
+        state.bioStroke = Number(val);
+        document.getElementById('val-bio-stroke').textContent = `${val}%`;
+      }
+    }
+
+    function acknowledgeAlarm() {
+      if (state.activeAlarms.length === 0) {
+        showToast('Tidak ada alarm aktif untuk di-reset.', 'info');
+        return;
+      }
+      state.alarmAcked = true;
+      addLog('INFO', 'Operator menekan tombol ACK / RESET ALARM.');
+      showToast('Alarm diakui (Acknowledged). Selesaikan penyebab gangguan agar alarm hilang total.', 'info');
+      updateUI();
+    }
+
+    /* ========================================================================
+       6. SCENARIO / FAULT TEST TRIGGERS
+       ======================================================================== */
+    function runScenario(type) {
+      if (type === 'normal') {
+        state.fwpRunning = true;
+        state.v01Open = true;
+        state.v02Open = true;
+        state.ciPpm = 320;
+        state.bioRisk = 18;
+        state.phexFouling = 5;
+        state.ciTankLevel = 76;
+        state.bioTankLevel = 72;
+        state.ph = 8.9;
+        state.ec = 480;
+        state.ciAutoActive = false;
+        state.bioAutoActive = false;
+        state.ciDelivery = false;
+        state.bioDelivery = false;
+        state.alarmAcked = false;
+        updateRotaryUI('sw-ci-deliv', 'O');
+        updateRotaryUI('sw-bi-deliv', 'O');
+        addLog('INFO', 'Skenario [Normal Ops] diaktifkan — Semua parameter kembali optimal.');
+        showToast('Sistem dikembalikan ke kondisi Normal Optimal.', 'ok');
+      } else if (type === 'leak') {
+        state.ciPpm = 190;
+        state.ph = 8.2;
+        addLog('WARN', 'Skenario [Make-Up / Kebocoran Loop]: Inhibitor turun drastis ke 190 ppm!');
+        showToast('Make-Up water masuk! Inhibitor turun ke 190 ppm — Pantau Auto Cor. Inhi Pump bekerja.', 'info');
+      } else if (type === 'biofouling') {
+        state.bioRisk = 70;
+        state.phexFouling = 38;
+        addLog('WARN', 'Skenario [Bio-Fouling PHEX]: Bio-Activity melonjak ke 70%! Risiko penyumbatan pelat PHEX.');
+        showToast('Bio-Fouling PHEX terdeteksi (70%)! Auto Biocide Shock Dosing akan aktif.', 'alarm');
+      } else if (type === 'lowtank') {
+        state.ciTankLevel = 8;
+        state.alarmAcked = false;
+        addLog('ALARM', 'Skenario [Tangki Chemical Habis]: Cor. Inhi Day Tank turun ke 8% (LL Interlock)!');
+        showToast('C.I Day Tank LOW-LOW (8%)! Aktifkan saklar "C.I Delivery" ke [S] untuk top-up.', 'alarm');
+      } else if (type === 'noflow') {
+        state.v01Open = false;
+        state.alarmAcked = false;
+        addLog('ALARM', 'Skenario [No-Flow]: Valve Inlet V-01 ditutup, aliran bypass = 0 L/h (FS-01 Trip)!');
+        showToast('No-Flow Interlock! V-01 tertutup & FS-01 trip — Pompa dosing terkunci otomatis.', 'alarm');
+      }
+      evaluateFlowAndInterlocks(false);
+      updateUI();
+    }
+
+    /* ========================================================================
+       7. REAL-TIME SIMULATION ENGINE (500ms TICK)
+       ======================================================================== */
+    function simulationTick() {
+      // 1. Update Live Clock
+      const now = new Date();
+      document.getElementById('sim-clock').textContent = now.toTimeString().split(' ')[0] + ' WIB';
+
+      // 2. Rear Delivery Top-Up Pumps Logic (+4% per tick, auto-stop at 90%)
+      if (state.ciDelivery) {
+        state.ciTankLevel = Math.min(90, state.ciTankLevel + 4);
+        if (state.ciTankLevel >= 90) {
+          state.ciDelivery = false;
+          updateRotaryUI('sw-ci-deliv', 'O');
+          addLog('ACTION', 'C.I Day Tank mencapai 90% (High Level) — C.I Delivery Pump AUTO-STOP.');
+          showToast('C.I Day Tank penuh (90%) — Top-Up otomatis berhenti.', 'ok');
+        }
+      }
+
+      if (state.bioDelivery) {
+        state.bioTankLevel = Math.min(90, state.bioTankLevel + 4);
+        if (state.bioTankLevel >= 90) {
+          state.bioDelivery = false;
+          updateRotaryUI('sw-bi-deliv', 'O');
+          addLog('ACTION', 'Biocide Day Tank mencapai 90% (High Level) — Bi Delivery Pump AUTO-STOP.');
+          showToast('Biocide Day Tank penuh (90%) — Top-Up otomatis berhenti.', 'ok');
+        }
+      }
+
+      // 3. Evaluate Bypass Flow, Interlocks & Pump Run States
+      evaluateFlowAndInterlocks(true);
+
+      // 4. Chemical Dosing Effects & Natural Process Drift
+      if (state.ciPumpRunning) {
+        const rate = state.ciStroke / 100;
+        state.ciPpm = Math.min(500, state.ciPpm + 5.5 * rate);
+        state.ph = Math.min(9.6, state.ph + 0.03 * rate);
+        state.ciTankLevel = Math.max(0, state.ciTankLevel - 0.35 * rate);
+      } else {
+        state.ciPpm = Math.max(120, state.ciPpm - 0.25);
+        state.ph = Math.max(7.8, state.ph - 0.002);
+      }
+
+      if (state.bioPumpRunning) {
+        const rate = state.bioStroke / 100;
+        state.bioRisk = Math.max(5, state.bioRisk - 3.2 * rate);
+        state.phexFouling = Math.max(4, state.phexFouling - 1.1 * rate);
+        state.bioTankLevel = Math.max(0, state.bioTankLevel - 0.4 * rate);
+      } else {
+        state.bioRisk = Math.min(95, state.bioRisk + 0.12);
+        if (state.bioRisk > 45) {
+          state.phexFouling = Math.min(80, state.phexFouling + 0.25);
+        }
+      }
+
+      // Conductivity drift with chemical concentration
+      state.ec = 380 + (state.ciPpm * 0.32);
+
+      // 5. Render UI
+      updateUI();
+    }
+
+    /* ========================================================================
+       8. DOM & SVG VISUAL UPDATER
+       ======================================================================== */
+    function updateUI() {
+      // ΔP Telemetry & Main Loop Flow
+      const dp = state.fwpRunning ? (state.fwsPressure - state.fwrPressure) : 0;
+      const dpEl = document.getElementById('tel-dp');
+      dpEl.textContent = `${dp.toFixed(2)} bar`;
+      dpEl.className = `metric-val ${dp > 0.2 ? 'ok' : 'alarm'}`;
+      document.getElementById('fwp-led').setAttribute('fill', state.fwpRunning ? '#10b981' : '#ef4444');
+      document.getElementById('flow-fws').classList.toggle('flow-paused', !state.fwpRunning);
+      document.getElementById('flow-fwr').classList.toggle('flow-paused', !state.fwpRunning);
+
+      // Bypass Flow & Rotameter Float
+      const flowRounded = Math.round(state.bypassFlow);
+      document.getElementById('svg-flow-val').textContent = `${flowRounded} L/h`;
+      document.getElementById('tel-flow').textContent = `${flowRounded} L/h`;
+      document.getElementById('tel-flow').className = `metric-val ${flowRounded < 50 ? 'alarm' : 'ok'}`;
+
+      // Rotameter float vertical position (0 L/h = +29px down, 450 L/h = -29px up)
+      const normFlow = Math.min(1, state.bypassFlow / 450);
+      const floatShiftY = 29 - (normFlow * 58);
+      document.getElementById('rotameter-float').style.transform = `translateY(${floatShiftY.toFixed(1)}px)`;
+
+      // Flow Switch FS-01
+      const fsEl = document.getElementById('svg-fs01');
+      fsEl.textContent = flowRounded >= 50 ? 'OK' : 'TRIP';
+      fsEl.setAttribute('fill', flowRounded >= 50 ? '#34d399' : '#f87171');
+
+      // Valve Colors & Labels
+      setValveVisual('v01', state.v01Open);
+      setValveVisual('v02', state.v02Open);
+
+      // Pipe Flow Animations
+      const bypassPaused = flowRounded < 10;
+      document.getElementById('flow-bypass-in').classList.toggle('flow-paused', bypassPaused);
+      document.getElementById('flow-bypass-main').classList.toggle('flow-paused', bypassPaused);
+      document.getElementById('flow-ci-dose').classList.toggle('flow-paused', !state.ciPumpRunning);
+      document.getElementById('flow-ci-suction').classList.toggle('flow-paused', !state.ciPumpRunning);
+      document.getElementById('flow-bio-dose').classList.toggle('flow-paused', !state.bioPumpRunning);
+      document.getElementById('flow-bio-suction').classList.toggle('flow-paused', !state.bioPumpRunning);
+      document.getElementById('flow-ci-topup').classList.toggle('flow-paused', !state.ciDelivery);
+      document.getElementById('flow-bi-topup').classList.toggle('flow-paused', !state.bioDelivery);
+
+      // Pump LEDs & Stroking
+      const ciLed = document.getElementById('ci-pump-led');
+      ciLed.setAttribute('fill', state.ciPumpRunning ? '#10b981' : '#475569');
+      ciLed.classList.toggle('pump-stroking', state.ciPumpRunning);
+
+      const bioLed = document.getElementById('bio-pump-led');
+      bioLed.setAttribute('fill', state.bioPumpRunning ? '#d946ef' : '#475569');
+      bioLed.classList.toggle('pump-stroking', state.bioPumpRunning);
+
+      document.getElementById('ci-deliv-led').setAttribute('fill', state.ciDelivery ? '#10b981' : '#475569');
+      document.getElementById('bi-deliv-led').setAttribute('fill', state.bioDelivery ? '#d946ef' : '#475569');
+
+      // Day Tank Levels (max liquid height = 88px, bottom y = 529)
+      updateTankVisual('ci', state.ciTankLevel);
+      updateTankVisual('bio', state.bioTankLevel);
+
+      // Telemetry Numbers
+      document.getElementById('tel-ph').textContent = state.ph.toFixed(2);
+      document.getElementById('svg-ph').textContent = state.ph.toFixed(1);
+      document.getElementById('tel-ph').className = `metric-val ${(state.ph >= 8.5 && state.ph <= 9.5) ? 'ok' : 'warn'}`;
+
+      document.getElementById('tel-ec').textContent = `${Math.round(state.ec)} µS/cm`;
+      document.getElementById('svg-ec').textContent = Math.round(state.ec);
+
+      const ciRounded = Math.round(state.ciPpm);
+      document.getElementById('tel-ci').textContent = `${ciRounded} ppm`;
+      document.getElementById('svg-ci-ppm').textContent = ciRounded;
+      document.getElementById('tel-ci').className = `metric-val ${(ciRounded >= 250 && ciRounded <= 400) ? 'ok' : 'warn'}`;
+
+      const bioRounded = Math.round(state.bioRisk);
+      document.getElementById('tel-bio').textContent = `${bioRounded}%`;
+      document.getElementById('tel-bio').className = `metric-val ${bioRounded > 45 ? 'alarm' : bioRounded > 30 ? 'warn' : 'ok'}`;
+
+      const foulEl = document.getElementById('svg-phex-fouling');
+      foulEl.textContent = `PHEX Fouling: ${Math.round(state.phexFouling)}%`;
+      foulEl.setAttribute('fill', state.phexFouling > 25 ? '#f87171' : '#34d399');
+
+      // Alarms & Header Status Badge
+      const hasAlarm = state.activeAlarms.length > 0;
+      const lamp = document.getElementById('mcgs-alarm-lamp');
+      const reason = document.getElementById('alarm-reason');
+      const badge = document.getElementById('sys-status-badge');
+      const badgeTxt = document.getElementById('sys-status-text');
+
+      lamp.classList.toggle('active', hasAlarm && !state.alarmAcked);
+
+      if (hasAlarm) {
+        reason.textContent = state.activeAlarms[0];
+        reason.style.color = '#f87171';
+        badge.className = 'status-badge alarm';
+        badgeTxt.textContent = `ALARM (${state.activeAlarms.length})`;
+      } else if (state.ciPumpRunning || state.bioPumpRunning || state.ciDelivery || state.bioDelivery) {
+        reason.textContent = 'Tidak ada alarm aktif';
+        reason.style.color = 'var(--text-secondary)';
+        badge.className = 'status-badge normal';
+        badgeTxt.textContent = 'DOSING / TOP-UP ACTIVE';
+      } else {
+        reason.textContent = 'Tidak ada alarm aktif';
+        reason.style.color = 'var(--text-secondary)';
+        badge.className = 'status-badge normal';
+        badgeTxt.textContent = 'SYSTEM NORMAL';
+      }
+    }
+
+    function setValveVisual(id, isOpen) {
+      const color = isOpen ? '#10b981' : '#ef4444';
+      document.getElementById(`${id}-top`).setAttribute('fill', color);
+      document.getElementById(`${id}-bot`).setAttribute('fill', color);
+      const lbl = document.getElementById(`${id}-lbl`);
+      lbl.textContent = isOpen ? 'OPEN' : 'CLOSED';
+      lbl.setAttribute('fill', isOpen ? '#34d399' : '#f87171');
+    }
+
+    function updateTankVisual(prefix, pct) {
+      const maxH = 88;
+      const h = Math.max(2, (pct / 100) * maxH);
+      const y = 529 - h;
+      const rect = document.getElementById(`${prefix}-tank-fill`);
+      rect.setAttribute('y', y.toFixed(1));
+      rect.setAttribute('height', h.toFixed(1));
+      const lbl = document.getElementById(`svg-${prefix}-lvl`);
+      lbl.textContent = `${Math.round(pct)}%`;
+      lbl.setAttribute('fill', pct <= 10 ? '#f87171' : '#ffffff');
+    }
+
+    /* ========================================================================
+       9. INITIALIZATION ON WINDOW LOAD
+       ======================================================================== */
+    window.onload = function () {
+      inspectComponent('phex');
+      addLog('INFO', 'SCADA Simulator A1-CD-CHU-A8 (PHEX System) siap beroperasi.');
+      evaluateFlowAndInterlocks(false);
+      updateUI();
+      setInterval(simulationTick, 500);
+    };
+  </script>
+</body>
+</html>
