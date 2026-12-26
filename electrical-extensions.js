@@ -137,11 +137,11 @@ function getSavedCustomDefault() {
 function loadActiveDefaultWorkspace(silent) {
   const custom = getSavedCustomDefault();
   if (custom) {
+    app.castellKeys = JSON.parse(JSON.stringify(custom.castellKeys || { 'Key-101': 'BREAKER', 'Key-201': 'BREAKER', 'Key-107': 'BOX', 'Key-202': 'BOX' }));
     app.nodes = JSON.parse(JSON.stringify(custom.nodes));
     sanitizeLoadedNodes(app.nodes);
     app.cables = JSON.parse(JSON.stringify(custom.cables));
     app.zones = JSON.parse(JSON.stringify(custom.zones || []));
-    app.castellKeys = JSON.parse(JSON.stringify(custom.castellKeys || { 'Key-101': 'BREAKER', 'Key-201': 'BREAKER', 'Key-107': 'BOX', 'Key-202': 'BOX' }));
     app.selectedId = null; app.selectedType = null; app.multiSelectedIds = [];
     pushHistory(); runSimulation(); renderAll(); jumpToZone('all');
     if (!silent) toast(`Default Halaman Kerja aktif dimuat (${custom.source === 'LOCALSTORAGE' ? 'Custom Browser' : 'electrical-default.js'}).`, 'success');
@@ -149,6 +149,7 @@ function loadActiveDefaultWorkspace(silent) {
   } else {
     const d = createMasterKipAData();
     app.nodes = d.nodes; app.cables = d.cables; app.zones = d.zones; app.castellKeys = d.castellKeys;
+    sanitizeLoadedNodes(app.nodes);
     app.selectedId = null; app.selectedType = null; app.multiSelectedIds = [];
     pushHistory(); runSimulation(); renderAll(); jumpToZone('all');
     if (!silent) toast('Master KIP-A Default dimuat!', 'success');
@@ -392,7 +393,6 @@ function exportDefaultJsForGithub() {
   const note = (noteEl && noteEl.value.trim()) || 'Custom Default Workspace';
   const cleanNodes = JSON.parse(JSON.stringify(app.nodes));
   sanitizeLoadedNodes(cleanNodes);
-  // Strip live telemetry to keep file clean & compact
   cleanNodes.forEach(n => { n.live = { energized: false, voltage: 0, sourceOrigin: 'DEAD', kw: 0, kva: 0, amps: 0, loadingPct: 0 }; });
   const cleanCables = JSON.parse(JSON.stringify(app.cables));
   cleanCables.forEach(c => { c.live = { energized: false, sourceOrigin: 'DEAD', voltage: 0, kw: 0, amps: 0, loadingPct: 0, vdropPct: 0, flowDir: 1 }; });
@@ -436,7 +436,7 @@ function exportDefaultJsForGithub() {
 }
 
 // =========================================================================
-// C. EQUIPMENT COPY & PASTE (SINGLE & MULTI-SELECT + INTERNAL CABLES)
+// C. EQUIPMENT COPY & PASTE (SINGLE & MULTI-SELECT + INTERNAL CABLES + CASTELL)
 // =========================================================================
 function makeUniqueNodeId(origId, type) {
   const existing = new Set(app.nodes.map(n => n.id));
@@ -496,7 +496,6 @@ function copySelectedEquipment(explicitNodeId) {
       return clone;
     });
 
-  // Ikut menyalin kabel internal yang menghubungkan antar equipment yang di-copy
   const copiedCables = app.cables
     .filter(c => idSet.has(c.fromId) && idSet.has(c.toId))
     .map(c => JSON.parse(JSON.stringify(c)));
@@ -521,7 +520,6 @@ function pasteEquipment(targetWorldPos) {
   appClipboard.pasteCount++;
   const step = app.snapToGrid ? 20 : 1;
 
-  // Hitung bounding box sumber
   const minX = Math.min(...appClipboard.nodes.map(n => n.x));
   const minY = Math.min(...appClipboard.nodes.map(n => n.y));
   const maxX = Math.max(...appClipboard.nodes.map(n => n.x + n.w));
@@ -553,18 +551,23 @@ function pasteEquipment(targetWorldPos) {
     newNodes.push(clone);
   });
 
-  // Remap interlockWith: jika pasangan interlock ikut di-copy, hubungkan ke pasangan barunya; jika tidak, kosongkan
+  // Remap interlockWith & Castell Box key targets
   newNodes.forEach(n => {
     if (n.params && n.params.interlockWith) {
       n.params.interlockWith = idMap[n.params.interlockWith] || '';
     }
-    // Hapus auto-train link agar generator copy tidak mengambil alih breaker train asli
     if (n.type === 'GEN_DIESEL' && n.params && n.params.train) {
       delete n.params.train;
     }
+    if (n.type === 'CASTELL_BOX' && n.params && n.params.castell && Array.isArray(n.params.castell.keys)) {
+      n.params.castell.keys.forEach((k, idx) => {
+        k.id = 'k-' + Date.now().toString(36) + '-' + idx + '-' + Math.floor(Math.random() * 999);
+        // Jika breaker target ikut disalin dalam grup yang sama, arahkan ke breaker barunya; jika tidak, kosongkan
+        k.targetId = (k.targetId && idMap[k.targetId]) ? idMap[k.targetId] : '';
+      });
+    }
   });
 
-  // Remap kabel internal
   let pastedCablesCount = 0;
   appClipboard.cables.forEach(srcC => {
     const newFrom = idMap[srcC.fromId];
@@ -759,7 +762,6 @@ function setAuditTab(t) { auditTab = t; renderAuditModal(); }
 function renderAuditModal() {
   const breakers = app.nodes.filter(n => ['VCB_20KV','ACB_400V','MCCB_400V','MCB_RCCB','ISO_LOADBANK'].includes(n.type));
   const closedCnt = breakers.filter(b => b.params.closed && !b.params.tripped).length;
-  const openCnt = breakers.filter(b => !b.params.closed && !b.params.tripped).length;
   const tripCnt = breakers.filter(b => b.params.tripped).length;
   const lotoCnt = breakers.filter(b => b.params.loto).length;
   const upsList = app.nodes.filter(n => n.type === 'UPS_MODULAR');
@@ -972,14 +974,16 @@ function showContextMenu(clientX, clientY, nodeId) {
   m.style.top = Math.max(8, top) + 'px';
 }
 
-window.onNodeContextMenu = function (nodeId, e) {
-  e.preventDefault();
-  e.stopPropagation();
-  if (!(app.multiSelectedIds && app.multiSelectedIds.length > 1 && app.multiSelectedIds.includes(nodeId))) {
-    selectItem('NODE', nodeId);
-  }
-  showContextMenu(e.clientX, e.clientY, nodeId);
-};
+if (typeof window !== 'undefined') {
+  window.onNodeContextMenu = function (nodeId, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!(app.multiSelectedIds && app.multiSelectedIds.length > 1 && app.multiSelectedIds.includes(nodeId))) {
+      selectItem('NODE', nodeId);
+    }
+    showContextMenu(e.clientX, e.clientY, nodeId);
+  };
+}
 
 function toggleSnapToGrid() {
   app.snapToGrid = !app.snapToGrid;
@@ -1042,7 +1046,6 @@ function handleExtensionKeydown(e) {
     toast(`${app.multiSelectedIds.length} equipment dipilih semua.`, 'info');
     return true;
   }
-  // Arrow key nudge in BUILD mode
   if (app.mode === 'BUILD' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
     const step = e.shiftKey ? 5 : (app.snapToGrid ? 20 : 5);
     const dx = e.key === 'ArrowLeft' ? -step : (e.key === 'ArrowRight' ? step : 0);
@@ -1059,7 +1062,6 @@ function initExtensions() {
   updateAdminUI();
   updatePasteButtonBadge();
 
-  // Right-click on empty canvas
   const svg = document.getElementById('sld-svg');
   if (svg) {
     svg.addEventListener('contextmenu', e => {
@@ -1069,7 +1071,6 @@ function initExtensions() {
     });
   }
 
-  // Close context menu on any outside click
   window.addEventListener('pointerdown', e => {
     if (!e.target.closest('#ctx-menu')) hideContextMenu();
   });
