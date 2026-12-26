@@ -35,6 +35,7 @@ function undo() {
   app.histIdx--;
   const s = JSON.parse(app.history[app.histIdx]);
   app.nodes = s.nodes; app.cables = s.cables; app.zones = s.zones || []; app.castellKeys = s.castellKeys;
+  sanitizeLoadedNodes(app.nodes);
   toast('Undo berhasil.', 'info');
   runSimulation(); renderAll();
 }
@@ -43,6 +44,7 @@ function redo() {
   app.histIdx++;
   const s = JSON.parse(app.history[app.histIdx]);
   app.nodes = s.nodes; app.cables = s.cables; app.zones = s.zones || []; app.castellKeys = s.castellKeys;
+  sanitizeLoadedNodes(app.nodes);
   toast('Redo berhasil.', 'info');
   runSimulation(); renderAll();
 }
@@ -140,8 +142,6 @@ function runSimulation() {
           if (dst.type === 'TRAFO_20_04' && dstPort === 'out') return;
 
           // UPS direction guard:
-          // - UPS never backfeeds out of its rectifier input (in1/in2)
-          // - Downstream bus/bypass never backfeeds into UPS output port (out)
           if (src.type === 'UPS_MODULAR' && srcPort !== 'out') return;
           if (dst.type === 'UPS_MODULAR' && dstPort === 'out') return;
 
@@ -172,11 +172,9 @@ function runSimulation() {
           }
 
           if (dst.type === 'UPS_MODULAR') {
-            // Only real AC (Utility / Generator) counts as UPS rectifier AC input
             if (src.live.sourceOrigin !== 'UPS-BATTERY') {
               if (!dst.live.acInputLive) { dst.live.acInputLive = true; changed = true; }
               if (dst.params.mode === 'MAINT BYPASS') {
-                // Input cable is live up to UPS, but UPS inverter output stays off in Maint Bypass
                 if (!c.live.energized) {
                   c.live.energized = true; c.live.voltage = vOut; c.live.sourceOrigin = src.live.sourceOrigin; c.live.flowDir = dir;
                   changed = true;
@@ -236,7 +234,7 @@ function runSimulation() {
     }
   });
 
-  // 2C. Propagate downstream from any Battery-powered UPS (cannot backfeed upstream due to port guard)
+  // 2C. Propagate downstream from any Battery-powered UPS
   if (anyUpsOnBattery) {
     propagatePower(20);
   }
@@ -253,7 +251,7 @@ function runSimulation() {
       } else if (utilHealthy && g.params.running) {
         g.params.running = false; g.params.rpm = 0;
         if (acbG) acbG.params.closed = false;
-        if (acbU && !acbU.params.loto && !acbU.params.tripped) acbU.params.closed = true;
+        if (acbU && !acbU.params.loto && !acbU.params.tripped && !isNodeBlockedByCastell(acbU.id, 'BREAKER')) acbU.params.closed = true;
         addLog('INFO', `[ATS] Utility pulih (${g.params.train}). ${g.label} stop & ACB-TR CLOSED.`);
       }
     }
@@ -272,7 +270,7 @@ function runSimulation() {
     }
   });
 
-  // 5. Upstream Load Aggregation (respecting flowDir so Bus-Tie & reversed cables carry load properly)
+  // 5. Upstream Load Aggregation
   const upstreamCables = {};
   app.cables.forEach(c => {
     if (!c.live.energized) return;
@@ -285,7 +283,6 @@ function runSimulation() {
     const sumMap = {};
     app.nodes.forEach(n => {
       if (!n.live.energized || n.live.kw <= 0) return;
-      // If UPS is running on battery, its load comes from internal battery, not upstream AC cable
       if (n.type === 'UPS_MODULAR' && n.params.onBattery) return;
       const incs = upstreamCables[n.id] || [];
       if (!incs.length) return;
@@ -335,9 +332,12 @@ function runSimulation() {
     else if (leafTypes.includes(n.type)) otherKw += n.live.kw;
   });
   const okTrains = ['A', 'B', 'C', 'D'].filter(k => nodeMap['ACBO-' + k] && nodeMap['ACBO-' + k].live.energized && nodeMap['ACBO-' + k].params.closed).length;
-  document.getElementById('kpi-mw').textContent = (((itKw + otherKw) * 6) / 1000).toFixed(1) + ' MW';
-  document.getElementById('kpi-trains').textContent = `${okTrains}/4`;
-  document.getElementById('kpi-pue').textContent = itKw > 0 ? ((itKw + otherKw) / itKw).toFixed(2) : '1.00';
+  const kpiMw = document.getElementById('kpi-mw');
+  if (kpiMw) kpiMw.textContent = (((itKw + otherKw) * 6) / 1000).toFixed(1) + ' MW';
+  const kpiTrains = document.getElementById('kpi-trains');
+  if (kpiTrains) kpiTrains.textContent = `${okTrains}/4`;
+  const kpiPue = document.getElementById('kpi-pue');
+  if (kpiPue) kpiPue.textContent = itKw > 0 ? ((itKw + otherKw) / itKw).toFixed(2) : '1.00';
 }
 
 function startGenCrank(genId) {
@@ -348,7 +348,6 @@ function startGenCrank(genId) {
   toast(`${g.label} Auto-Cranking...`, 'warn');
   let step = 0;
   const t = setInterval(() => {
-    // [BUGFIX] Hentikan interval jika template di-reset / diganti saat gen masih cranking
     if (!app.nodes.includes(g)) {
       clearInterval(t);
       return;
@@ -362,7 +361,7 @@ function startGenCrank(genId) {
         const acbU = app.nodes.find(x => x.id === 'ACBU-' + g.params.train);
         const acbG = app.nodes.find(x => x.id === 'ACBG-' + g.params.train);
         if (acbU) acbU.params.closed = false;
-        if (acbG && !acbG.params.loto && !acbG.params.tripped) acbG.params.closed = true;
+        if (acbG && !acbG.params.loto && !acbG.params.tripped && !isNodeBlockedByCastell(acbG.id, 'BREAKER')) acbG.params.closed = true;
       }
       addLog('INFO', `[${g.label}] Stabil 1500 RPM / 400V. Interlock: TR-ACB OPEN → GEN-ACB CLOSED!`);
       runSimulation(); renderAll();
@@ -372,64 +371,343 @@ function startGenCrank(genId) {
 
 // [BUGFIX] Cegah re-render Inspector saat user sedang menggeser slider (mis. VFD Hz)
 let _inspPointerActive = false;
-document.addEventListener('pointerdown', e => {
-  if (e.target && e.target.closest && e.target.closest('#insp-body input[type="range"]')) {
-    _inspPointerActive = true;
-  }
-});
-document.addEventListener('pointerup', () => { _inspPointerActive = false; });
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', e => {
+    if (e.target && e.target.closest && e.target.closest('#insp-body input[type="range"]')) {
+      _inspPointerActive = true;
+    }
+  });
+  document.addEventListener('pointerup', () => { _inspPointerActive = false; });
+}
 
 let tickCounter = 0;
-setInterval(() => {
-  tickCounter++;
-  if (tickCounter % 2 === 0) {
-    app.nodes.forEach(n => {
-      if (n.type === 'UPS_MODULAR') {
-        const soc = Number(n.params.soc) || 0;
-        if (n.params.onBattery && soc > 0) {
-          n.params.soc = Math.max(0, +(soc - 0.2).toFixed(1));
-        } else if (n.live && n.live.acInputLive && n.params.mode !== 'MAINT BYPASS' && soc < 100) {
-          n.params.soc = Math.min(100, +(soc + 0.2).toFixed(1));
+if (typeof setInterval !== 'undefined' && typeof document !== 'undefined') {
+  setInterval(() => {
+    tickCounter++;
+    if (tickCounter % 2 === 0) {
+      app.nodes.forEach(n => {
+        if (n.type === 'UPS_MODULAR') {
+          const soc = Number(n.params.soc) || 0;
+          if (n.params.onBattery && soc > 0) {
+            n.params.soc = Math.max(0, +(soc - 0.2).toFixed(1));
+          } else if (n.live && n.live.acInputLive && n.params.mode !== 'MAINT BYPASS' && soc < 100) {
+            n.params.soc = Math.min(100, +(soc + 0.2).toFixed(1));
+          }
         }
-      }
-    });
-  }
-  runSimulation();
-  renderCanvas();
-  if (app.selectedId && app.inspectorTab === 'operate' && !_inspPointerActive) renderInspector();
-}, 500);
-
-// =========================================================================
-// 6. CASTELL KEY INTERLOCK
-// =========================================================================
-function toggleCastellKey(keyName) {
-  const k = app.castellKeys;
-  const vcbId = { 'Key-101': 'VCB-101', 'Key-201': 'VCB-201', 'Key-107': 'VCB-107', 'Key-202': 'VCB-202' }[keyName];
-  const vcb = app.nodes.find(x => x.id === vcbId);
-  if (k[keyName] === 'BREAKER') {
-    if (vcb && vcb.params.closed) {
-      toast(`INTERLOCK: Buka ${vcbId} sebelum mencabut ${keyName}!`, 'error');
-      return;
+      });
     }
-    k[keyName] = 'BOX';
-    addLog('INFO', `[KEY BOX] ${keyName} dimasukkan ke Castell Box.`);
-  } else {
-    if ((keyName === 'Key-107' || keyName === 'Key-202') && k['Key-101'] !== 'BOX' && k['Key-201'] !== 'BOX') {
-      toast('INTERLOCK TERKUNCI: Masukkan Key-101 atau Key-201 ke Box terlebih dahulu! (Cegah Paralel Source A & B)', 'error');
-      return;
-    }
-    if ((keyName === 'Key-101' || keyName === 'Key-201') && (k['Key-107'] !== 'BOX' || k['Key-202'] !== 'BOX')) {
-      toast('INTERLOCK TERKUNCI: Kembalikan Key-107 & Key-202 ke Box terlebih dahulu!', 'error');
-      return;
-    }
-    k[keyName] = 'BREAKER';
-    addLog('INFO', `[KEY BOX] ${keyName} dipasang ke ${vcbId}.`);
-  }
-  pushHistory(); runSimulation(); renderAll();
+    runSimulation();
+    renderCanvas();
+    if (app.selectedId && app.inspectorTab === 'operate' && !_inspPointerActive) renderInspector();
+  }, 500);
 }
 
 // =========================================================================
-// 7. SVG RENDERER (WITH CLEAR IEC ACB SYMBOL & INTERLOCK BADGE)
+// 6. PER-BOX CASTELL KEY EXCHANGE INTERLOCK ENGINE (REALISTIC TRAPPED-KEY)
+// =========================================================================
+const CASTELL_SWITCH_TYPES = ['VCB_20KV', 'ACB_400V', 'MCCB_400V', 'MCB_RCCB', 'RMU_3WAY', 'ISO_LOADBANK'];
+
+function escHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function createDefaultCastellConfig() {
+  return {
+    scheme: 'ALL_PRIMARY',   // 'ANY_PRIMARY' | 'ALL_PRIMARY' | 'MAX_OUT'
+    minPrimary: 1,           // Minimal kunci Primary di Box untuk melepas Secondary (mode ANY_PRIMARY)
+    maxOut: 1,               // Maksimal kunci boleh di Breaker bersamaan (mode MAX_OUT)
+    requireRackOut: false,   // Jika true, VCB/ACB harus RACK-OUT/TEST sebelum kunci bisa dicabut
+    keys: []                 // [{ id, name, role: 'PRIMARY'|'SECONDARY', targetId, lockTarget: 'BREAKER'|'EARTH_SWITCH', location: 'BREAKER'|'BOX' }]
+  };
+}
+
+function getCastellConfig(boxNode) {
+  if (!boxNode) return createDefaultCastellConfig();
+  if (!boxNode.params) boxNode.params = {};
+  if (!boxNode.params.castell || !Array.isArray(boxNode.params.castell.keys)) {
+    boxNode.params.castell = createDefaultCastellConfig();
+  }
+  const c = boxNode.params.castell;
+  if (!['ANY_PRIMARY', 'ALL_PRIMARY', 'MAX_OUT'].includes(c.scheme)) c.scheme = 'ALL_PRIMARY';
+  c.minPrimary = Math.max(1, parseInt(c.minPrimary, 10) || 1);
+  c.maxOut = Math.max(1, parseInt(c.maxOut, 10) || 1);
+  c.requireRackOut = !!c.requireRackOut;
+  c.keys.forEach((k, idx) => {
+    if (!k.id) k.id = 'k-' + (idx + 1) + '-' + Math.floor(100 + Math.random() * 899);
+    if (!k.name) k.name = 'Key-' + (idx + 1);
+    if (!['PRIMARY', 'SECONDARY'].includes(k.role)) k.role = 'PRIMARY';
+    if (!['BREAKER', 'EARTH_SWITCH'].includes(k.lockTarget)) k.lockTarget = 'BREAKER';
+    if (!['BREAKER', 'BOX'].includes(k.location)) k.location = 'BOX';
+    if (typeof k.targetId !== 'string') k.targetId = '';
+  });
+  return c;
+}
+
+function getCastellLocksForNode(nodeId, lockTarget = null) {
+  const results = [];
+  app.nodes.forEach(box => {
+    if (box.type !== 'CASTELL_BOX') return;
+    const cfg = getCastellConfig(box);
+    cfg.keys.forEach(key => {
+      if (key.targetId !== nodeId) return;
+      const lt = key.lockTarget || 'BREAKER';
+      if (lockTarget && lt !== lockTarget) return;
+      results.push({ box, cfg, key });
+    });
+  });
+  return results;
+}
+
+function isNodeBlockedByCastell(nodeId, lockTarget = 'BREAKER') {
+  const locks = getCastellLocksForNode(nodeId, lockTarget);
+  return locks.some(l => l.key.location !== 'BREAKER');
+}
+
+function getCastellSchemeStatus(boxNode) {
+  const cfg = getCastellConfig(boxNode);
+  const keys = cfg.keys;
+  const pKeys = keys.filter(k => k.role === 'PRIMARY');
+  const sKeys = keys.filter(k => k.role === 'SECONDARY');
+  const pInBox = pKeys.filter(k => k.location === 'BOX').length;
+  const sOut = sKeys.filter(k => k.location === 'BREAKER').length;
+  const inBoxTotal = keys.filter(k => k.location === 'BOX').length;
+  const outTotal = keys.filter(k => k.location === 'BREAKER').length;
+
+  let req = 1;
+  let ready = false;
+  let schemeLabel = '';
+  let statusBadge = '';
+
+  if (cfg.scheme === 'ANY_PRIMARY') {
+    req = pKeys.length > 0 ? Math.min(pKeys.length, Math.max(1, cfg.minPrimary)) : 1;
+    ready = pKeys.length > 0 && pInBox >= req;
+    schemeLabel = `Min ${req} Primary di Box → Lepas Secondary`;
+    statusBadge = keys.length === 0
+      ? 'BELUM KONFIGURASI'
+      : (ready ? `🔓 SIAP LEPAS (${pInBox}/${req} Primary di Box)` : `🔒 TERKUNCI (${pInBox}/${req} Primary di Box)`);
+  } else if (cfg.scheme === 'ALL_PRIMARY') {
+    req = pKeys.length;
+    ready = pKeys.length > 0 && pInBox >= req;
+    schemeLabel = 'Semua Primary di Box → Lepas Secondary';
+    statusBadge = keys.length === 0
+      ? 'BELUM KONFIGURASI'
+      : (ready ? `🔓 ISOLASI TERPENUHI (${pInBox}/${req} di Box)` : `🔒 TERKUNCI (${pInBox}/${req} Primary di Box)`);
+  } else {
+    const limit = Math.max(1, cfg.maxOut);
+    ready = outTotal < limit;
+    schemeLabel = `Maks ${limit} Kunci di Breaker (${limit}-of-${keys.length || '?'})`;
+    statusBadge = keys.length === 0
+      ? 'BELUM KONFIGURASI'
+      : (ready ? `🔓 SLOT TERSEDIA (${outTotal}/${limit} keluar)` : `🔒 BATAS PENUH (${outTotal}/${limit} keluar)`);
+  }
+
+  return {
+    scheme: cfg.scheme,
+    pKeys, sKeys, pInBox, sOut, inBoxTotal, outTotal, req,
+    limit: Math.max(1, cfg.maxOut),
+    ready, schemeLabel, statusBadge
+  };
+}
+
+function canToggleCastellKey(boxNode, keyObj) {
+  const cfg = getCastellConfig(boxNode);
+  const st = getCastellSchemeStatus(boxNode);
+  const target = keyObj.targetId ? app.nodes.find(x => x.id === keyObj.targetId) : null;
+
+  // CASE 1: Cabut dari Equipment (BREAKER) -> Masukkan ke Castell Box (BOX)
+  if (keyObj.location === 'BREAKER') {
+    if (target) {
+      if (keyObj.lockTarget === 'EARTH_SWITCH') {
+        if (target.params.esClosed) {
+          return { ok: false, reason: `INTERLOCK: Buka Earth Switch ${target.label} sebelum mencabut ${keyObj.name}!` };
+        }
+      } else {
+        if (target.params.closed) {
+          return { ok: false, reason: `INTERLOCK: Buka (OPEN) ${target.label} sebelum mencabut ${keyObj.name}!` };
+        }
+        if (cfg.requireRackOut && (target.type === 'VCB_20KV' || target.type === 'ACB_400V') && target.params.racked === 'IN') {
+          return { ok: false, reason: `INTERLOCK: Posisikan ${target.label} ke RACK-TEST/OUT sebelum mencabut ${keyObj.name}!` };
+        }
+      }
+    }
+    return { ok: true };
+  }
+
+  // CASE 2: Ambil dari Castell Box (BOX) -> Pasang ke Equipment (BREAKER)
+  if (cfg.scheme === 'MAX_OUT') {
+    if (st.outTotal >= st.limit) {
+      return {
+        ok: false,
+        reason: `INTERLOCK TERKUNCI (${boxNode.label}): Maksimal ${st.limit} kunci boleh keluar bersamaan (${st.outTotal}/${st.limit} sedang di breaker). Masukkan kunci lain ke Box dulu!`
+      };
+    }
+    return { ok: true };
+  }
+
+  // ANY_PRIMARY or ALL_PRIMARY
+  if (keyObj.role === 'SECONDARY') {
+    if (st.pKeys.length === 0) {
+      return { ok: false, reason: `KONFIGURASI: Tambahkan minimal 1 kunci PRIMARY di ${boxNode.label} terlebih dahulu.` };
+    }
+    if (st.pInBox < st.req) {
+      const msgNeed = cfg.scheme === 'ALL_PRIMARY'
+        ? `SEMUA (${st.req}) kunci PRIMARY`
+        : `minimal ${st.req} kunci PRIMARY`;
+      return {
+        ok: false,
+        reason: `INTERLOCK TERKUNCI (${boxNode.label}): Masukkan ${msgNeed} ke Box terlebih dahulu! (${st.pInBox}/${st.req} di Box)`
+      };
+    }
+    return { ok: true };
+  }
+
+  // Removing a PRIMARY key from BOX while SECONDARY key(s) are out
+  if (keyObj.role === 'PRIMARY') {
+    if (st.sOut > 0 && (st.pInBox - 1) < st.req) {
+      return {
+        ok: false,
+        reason: `INTERLOCK TERKUNCI (${boxNode.label}): ${keyObj.name} terperangkap di Box! Kembalikan semua kunci SECONDARY ke Box terlebih dahulu.`
+      };
+    }
+    return { ok: true };
+  }
+
+  return { ok: true };
+}
+
+function toggleCastellBoxKey(boxId, keyId) {
+  const box = app.nodes.find(x => x.id === boxId && x.type === 'CASTELL_BOX');
+  if (!box) return;
+  const cfg = getCastellConfig(box);
+  const keyObj = cfg.keys.find(k => k.id === keyId);
+  if (!keyObj) return;
+
+  const check = canToggleCastellKey(box, keyObj);
+  if (!check.ok) {
+    toast(check.reason, 'error');
+    addLog('WARN', `[CASTELL BLOCK] ${check.reason}`);
+    return;
+  }
+
+  const target = keyObj.targetId ? app.nodes.find(x => x.id === keyObj.targetId) : null;
+  const targetName = target ? target.label : (keyObj.targetId || 'Equipment');
+
+  if (keyObj.location === 'BREAKER') {
+    keyObj.location = 'BOX';
+    addLog('INFO', `[${box.label}] ${keyObj.name} dicabut dari ${targetName} → dimasukkan ke Box.`);
+    toast(`${keyObj.name} dimasukkan ke ${box.label}.`, 'info');
+  } else {
+    keyObj.location = 'BREAKER';
+    addLog('INFO', `[${box.label}] ${keyObj.name} diambil dari Box → dipasang ke ${targetName}.`);
+    toast(`${keyObj.name} dipasang ke ${targetName}.`, 'success');
+  }
+
+  pushHistory();
+  runSimulation();
+  renderAll();
+}
+
+// Backward-compatible fallback if any external call references toggleCastellKey(keyName)
+function toggleCastellKey(keyName) {
+  for (const n of app.nodes) {
+    if (n.type !== 'CASTELL_BOX') continue;
+    const cfg = getCastellConfig(n);
+    const k = cfg.keys.find(x => x.name === keyName);
+    if (k) {
+      toggleCastellBoxKey(n.id, k.id);
+      return;
+    }
+  }
+}
+
+// Castell Box Configuration Handlers (Edit Detail Tab)
+function updateCastellScheme(boxId, scheme) {
+  const box = app.nodes.find(x => x.id === boxId && x.type === 'CASTELL_BOX');
+  if (!box) return;
+  const cfg = getCastellConfig(box);
+  cfg.scheme = scheme;
+  pushHistory();
+  renderAll();
+}
+
+function updateCastellOption(boxId, field, value) {
+  const box = app.nodes.find(x => x.id === boxId && x.type === 'CASTELL_BOX');
+  if (!box) return;
+  const cfg = getCastellConfig(box);
+  if (field === 'minPrimary' || field === 'maxOut') {
+    cfg[field] = Math.max(1, parseInt(value, 10) || 1);
+  } else if (field === 'requireRackOut') {
+    cfg.requireRackOut = !!value;
+  }
+  pushHistory();
+  renderAll();
+}
+
+function addCastellKeySlot(boxId, role = 'PRIMARY') {
+  const box = app.nodes.find(x => x.id === boxId && x.type === 'CASTELL_BOX');
+  if (!box) return;
+  const cfg = getCastellConfig(box);
+  const idx = cfg.keys.length + 1;
+  const prefix = role === 'SECONDARY' ? 'Key-S' : 'Key-P';
+  cfg.keys.push({
+    id: 'k-' + Date.now().toString(36) + '-' + idx,
+    name: `${prefix}${idx}`,
+    role: role === 'SECONDARY' ? 'SECONDARY' : 'PRIMARY',
+    targetId: '',
+    lockTarget: 'BREAKER',
+    location: role === 'SECONDARY' ? 'BOX' : 'BREAKER'
+  });
+  pushHistory();
+  renderAll();
+  toast(`Slot kunci ${prefix}${idx} ditambahkan ke ${box.label}.`, 'success');
+}
+
+function updateCastellKeySlot(boxId, keyId, field, value) {
+  const box = app.nodes.find(x => x.id === boxId && x.type === 'CASTELL_BOX');
+  if (!box) return;
+  const cfg = getCastellConfig(box);
+  const k = cfg.keys.find(x => x.id === keyId);
+  if (!k) return;
+
+  if (field === 'name') {
+    k.name = value.trim() || k.name;
+  } else if (field === 'role') {
+    k.role = value === 'SECONDARY' ? 'SECONDARY' : 'PRIMARY';
+  } else if (field === 'targetId') {
+    k.targetId = value;
+    // Reset lockTarget to BREAKER if target doesn't support Earth Switch
+    const tgt = app.nodes.find(x => x.id === value);
+    if (!tgt || (tgt.type !== 'VCB_20KV' && tgt.type !== 'RMU_3WAY')) {
+      k.lockTarget = 'BREAKER';
+    }
+  } else if (field === 'lockTarget') {
+    k.lockTarget = value === 'EARTH_SWITCH' ? 'EARTH_SWITCH' : 'BREAKER';
+  } else if (field === 'location') {
+    k.location = value === 'BOX' ? 'BOX' : 'BREAKER';
+  }
+  pushHistory();
+  runSimulation();
+  renderAll();
+}
+
+function removeCastellKeySlot(boxId, keyId) {
+  const box = app.nodes.find(x => x.id === boxId && x.type === 'CASTELL_BOX');
+  if (!box) return;
+  const cfg = getCastellConfig(box);
+  cfg.keys = cfg.keys.filter(x => x.id !== keyId);
+  pushHistory();
+  runSimulation();
+  renderAll();
+  toast('Slot kunci dihapus.', 'warn');
+}
+
+// =========================================================================
+// 7. SVG RENDERER (WITH CLEAR IEC ACB SYMBOL, INTERLOCK BADGE & CASTELL LINKS)
 // =========================================================================
 function renderAll() {
   renderCanvas();
@@ -444,6 +722,45 @@ function setSvgLayerHtml(elId, html) {
     el.innerHTML = html;
     el._lastHtml = html;
   }
+}
+
+function renderCastellLinksSvg() {
+  const links = [];
+  app.nodes.forEach(box => {
+    if (box.type !== 'CASTELL_BOX') return;
+    const cfg = getCastellConfig(box);
+    const boxSelected = app.selectedType === 'NODE' && app.selectedId === box.id;
+    const bx = box.x + box.w / 2;
+    const by = box.y + box.h / 2;
+
+    cfg.keys.forEach(k => {
+      if (!k.targetId) return;
+      const target = app.nodes.find(x => x.id === k.targetId);
+      if (!target) return;
+      const targetSelected = app.selectedType === 'NODE' && app.selectedId === target.id;
+      // Tampilkan garis konektivitas saat Castell Box dipilih, saat targetnya dipilih, atau di mode BUILD
+      if (!boxSelected && !targetSelected && app.mode !== 'BUILD') return;
+
+      const tx = target.x + target.w / 2;
+      const ty = target.y + target.h / 2;
+      const mx = (bx + tx) / 2;
+      const my = (by + ty) / 2;
+      const col = k.location === 'BOX' ? '#10b981' : '#facc15';
+      const op = (boxSelected || targetSelected) ? '0.88' : '0.35';
+      const sw = (boxSelected || targetSelected) ? 2.2 : 1.4;
+      const badge = `${escHtml(k.name)} ${k.location === 'BOX' ? '🔑' : '🔒'}`;
+
+      links.push(`
+        <g style="pointer-events:none;">
+          <line x1="${bx}" y1="${by}" x2="${tx}" y2="${ty}" stroke="${col}" stroke-width="${sw}" stroke-dasharray="6 4" stroke-opacity="${op}" />
+          ${(boxSelected || targetSelected) ? `
+            <rect x="${mx - 42}" y="${my - 9}" width="84" height="17" rx="4" fill="#0f172a" stroke="${col}" stroke-width="1" opacity="0.95" />
+            <text x="${mx}" y="${my + 3}" text-anchor="middle" fill="${col}" font-size="9" font-weight="700" font-family="monospace">${badge}</text>
+          ` : ''}
+        </g>`);
+    });
+  });
+  return links.join('');
 }
 
 function renderCanvas() {
@@ -466,7 +783,7 @@ function renderCanvas() {
         <path d="${d}" fill="none" stroke="transparent" stroke-width="14" class="sld-cable" />
         <path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" class="sld-cable ${sel} ${flow}" />
       </g>`;
-  }).join('');
+  }).join('') + renderCastellLinksSvg();
   setSvgLayerHtml('layer-cables', cablesHtml);
 
   const showPorts = app.tool === 'WIRE' || app.mode === 'BUILD';
@@ -475,20 +792,30 @@ function renderCanvas() {
     const sel = app.selectedType === 'NODE' && app.selectedId === n.id ? 'sld-selected' : '';
     const multiCls = multiSet.has(n.id) && !(app.selectedType === 'NODE' && app.selectedId === n.id) ? 'sld-multi-selected' : '';
     const flash = n.params.tripped ? 'fault-flash' : '';
-    const borderCol = n.params.tripped ? '#ef4444' : (n.live.energized ? n.color : '#475569');
+    const borderCol = n.params.tripped ? '#ef4444' : (n.live.energized ? n.color : (n.type === 'CASTELL_BOX' ? n.color : '#475569'));
     const isBus = ['BUSBAR_20KV', 'BUSBAR_400V', 'LOADBANK_BUS', 'BUSWAY_3200A'].includes(n.type);
     const bg = n.params.tripped ? '#450a0a' : (isBus ? (n.live.energized ? '#1e293b' : '#0f172a') : '#111827');
 
     let statusText = n.live.energized ? `${n.live.amps.toFixed(0)}A • ${n.live.kw.toFixed(0)}kW` : 'DEAD';
     let statusCol = n.params.tripped ? '#fca5a5' : (n.live.energized ? '#34d399' : '#64748b');
     let acbIcon = '';
-    if (['VCB_20KV', 'ACB_400V', 'MCCB_400V', 'MCB_RCCB', 'ISO_LOADBANK'].includes(n.type)) {
+    let extraSvg = '';
+
+    if (CASTELL_SWITCH_TYPES.includes(n.type)) {
       statusText = n.params.tripped ? 'TRIPPED!' : (n.params.closed ? `ON • ${n.live.amps.toFixed(0)}A` : 'OPEN');
       if (n.params.loto) statusText += ' 🔒';
       if (n.params.esClosed) statusText = 'EARTHED';
       const ledCol = n.params.tripped ? '#ef4444' : (n.params.closed ? '#10b981' : '#64748b');
       const lockBadge = n.params.interlockWith ? `<text x="${n.x + n.w - 36}" y="${n.y + 15}" fill="#facc15" font-size="9" font-weight="700" font-family="monospace">🔒ILK</text>` : '';
-      acbIcon = `<circle cx="${n.x + n.w - 11}" cy="${n.y + 12}" r="4.5" fill="${ledCol}" />${lockBadge}`;
+      const cLocks = getCastellLocksForNode(n.id);
+      let keyBadge = '';
+      if (cLocks.length > 0) {
+        const allAtBreaker = cLocks.every(l => l.key.location === 'BREAKER');
+        const kCol = allAtBreaker ? '#34d399' : '#facc15';
+        const kTxt = allAtBreaker ? '🔑OK' : '🔑BOX';
+        keyBadge = `<text x="${n.x + n.w - 6}" y="${n.y + n.h - 9}" text-anchor="end" fill="${kCol}" font-size="8.5" font-weight="700" font-family="monospace">${kTxt}</text>`;
+      }
+      acbIcon = `<circle cx="${n.x + n.w - 11}" cy="${n.y + 12}" r="4.5" fill="${ledCol}" />${lockBadge}${keyBadge}`;
     } else if (n.type === 'GEN_DIESEL') {
       statusText = n.params.cranking ? 'CRANKING...' : (n.params.running ? `RUN 50Hz • ${n.live.kw.toFixed(0)}kW` : 'STANDBY');
     } else if (n.type === 'UPS_MODULAR') {
@@ -513,7 +840,25 @@ function renderCanvas() {
     } else if (n.type === 'ATS_4P') {
       statusText = `SRC ${n.params.activeSrc} • ${n.live.amps.toFixed(0)}A`;
     } else if (n.type === 'CASTELL_BOX') {
-      statusText = `101:${app.castellKeys['Key-101']==='BOX'?'🔑':'🔒'} 107:${app.castellKeys['Key-107']==='BOX'?'🔑':'🔒'}`;
+      const cfg = getCastellConfig(n);
+      const st = getCastellSchemeStatus(n);
+      if (cfg.keys.length === 0) {
+        statusText = '⚙ Belum disetting';
+        statusCol = '#facc15';
+      } else {
+        statusText = `BOX ${st.inBoxTotal}/${cfg.keys.length} • ${st.ready ? 'SIAP' : 'LOCK'}`;
+        statusCol = st.ready ? '#34d399' : '#facc15';
+        // Render daftar kunci ringkas di dalam badan Castell Box (maks 4 baris)
+        const previewKeys = cfg.keys.slice(0, 4);
+        extraSvg = previewKeys.map((k, idx) => {
+          const rowY = n.y + 46 + idx * 14;
+          if (rowY > n.y + n.h - 22) return '';
+          const icon = k.location === 'BOX' ? '🔑' : '🔒';
+          const roleTag = cfg.scheme === 'MAX_OUT' ? '' : (k.role === 'PRIMARY' ? '[P]' : '[S]');
+          const kCol = k.location === 'BOX' ? '#6ee7b7' : '#fde68a';
+          return `<text x="${n.x + 8}" y="${rowY}" fill="${kCol}" font-size="8.5" font-family="monospace">${icon} ${escHtml(k.name)} ${roleTag}</text>`;
+        }).join('');
+      }
     }
 
     const ports = getNodePorts(n);
@@ -527,10 +872,11 @@ function renderCanvas() {
         onpointerdown="onNodePointerDown('${n.id}',event)"
         onclick="selectItem('NODE','${n.id}',event)"
         oncontextmenu="if(window.onNodeContextMenu) onNodeContextMenu('${n.id}',event)">
-        <rect class="node-body" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="7" fill="${bg}" stroke="${borderCol}" stroke-width="${n.live.energized ? 2 : 1.5}" />
+        <rect class="node-body" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="7" fill="${bg}" stroke="${borderCol}" stroke-width="${n.live.energized || n.type === 'CASTELL_BOX' ? 2 : 1.5}" />
         ${acbIcon}
-        <text x="${n.x + 8}" y="${n.y + 17}" fill="#f8fafc" font-size="10.5" font-weight="700" font-family="monospace">${n.label}</text>
-        ${n.h >= 46 ? `<text x="${n.x + 8}" y="${n.y + 31}" fill="#94a3b8" font-size="9" font-family="monospace">${n.sublabel || ''}</text>` : ''}
+        <text x="${n.x + 8}" y="${n.y + 17}" fill="#f8fafc" font-size="10.5" font-weight="700" font-family="monospace">${escHtml(n.label)}</text>
+        ${n.h >= 46 ? `<text x="${n.x + 8}" y="${n.y + 31}" fill="#94a3b8" font-size="9" font-family="monospace">${escHtml(n.sublabel || '')}</text>` : ''}
+        ${extraSvg}
         ${n.h >= 54 ? `<text x="${n.x + 8}" y="${n.y + n.h - 9}" fill="${statusCol}" font-size="9.5" font-weight="700" font-family="monospace">${statusText}</text>` : ''}
         ${portDots}
       </g>`;
@@ -546,21 +892,224 @@ function renderMinimap() {
 }
 
 // =========================================================================
-// 8. INSPECTOR (OPERATE, EDIT DETAIL + INTERLOCK PAIR, SOE LOG)
+// 8. INSPECTOR (OPERATE, EDIT DETAIL + CASTELL BOX CONFIGURATOR, SOE LOG)
 // =========================================================================
 function switchInspectorTab(tab) {
   app.inspectorTab = tab;
-  ['operate', 'edit', 'soe'].forEach(t => document.getElementById('itab-' + t).classList.toggle('active', t === tab));
+  ['operate', 'edit', 'soe'].forEach(t => {
+    const el = document.getElementById('itab-' + t);
+    if (el) el.classList.toggle('active', t === tab);
+  });
   renderInspector();
 }
 function openInspectorTab(tab) {
-  document.getElementById('right-panel').classList.remove('collapsed');
-  document.getElementById('pill-right').classList.remove('show');
+  const rp = document.getElementById('right-panel');
+  if (rp) rp.classList.remove('collapsed');
+  const pr = document.getElementById('pill-right');
+  if (pr) pr.classList.remove('show');
   switchInspectorTab(tab);
+}
+
+function renderCastellOperateHtml(n) {
+  const cfg = getCastellConfig(n);
+  const st = getCastellSchemeStatus(n);
+
+  if (cfg.keys.length === 0) {
+    return `
+      <div style="text-align:center;padding:12px 6px;">
+        <div style="font-size:11.5px;font-weight:700;color:#fde68a;margin-bottom:5px;">🔑 Castell Box Belum Dikonfigurasi</div>
+        <div style="font-size:10.5px;color:#94a3b8;line-height:1.45;margin-bottom:10px;">
+          Box ini independen dan belum terhubung ke breaker mana pun. Tambahkan kunci &amp; atur skema interlock di tab <b>Edit Detail</b>.
+        </div>
+        <button class="btn btn-active-wire" style="width:100%;justify-content:center;" onclick="switchInspectorTab('edit')">⚙️ Atur Kunci &amp; Interlock Castell</button>
+      </div>`;
+  }
+
+  const renderKeyBtn = (k) => {
+    const target = k.targetId ? app.nodes.find(x => x.id === k.targetId) : null;
+    const check = canToggleCastellKey(n, k);
+    const inBox = k.location === 'BOX';
+    let tgtState = '<span style="color:#f87171">Belum terhubung</span>';
+    if (target) {
+      if (k.lockTarget === 'EARTH_SWITCH') {
+        tgtState = `${escHtml(target.label)} • ES: <b style="color:${target.params.esClosed ? '#facc15' : '#34d399'}">${target.params.esClosed ? 'CLOSED' : 'OPEN'}</b>`;
+      } else {
+        tgtState = `${escHtml(target.label)} • <b style="color:${target.params.closed ? '#34d399' : '#94a3b8'}">${target.params.closed ? 'CLOSED' : 'OPEN'}</b>`;
+      }
+    }
+    const actionLabel = inBox
+      ? (check.ok ? '🔑 DI BOX (Ambil →)' : '🔒 TERKUNCI DI BOX')
+      : (check.ok ? '🔓 DI BREAKER (Cabut ←)' : '🔒 TERPERANGKAP (ON)');
+    const borderCol = inBox ? (check.ok ? '#10b981' : '#64748b') : (check.ok ? '#f59e0b' : '#ef4444');
+    const textCol = inBox ? (check.ok ? '#6ee7b7' : '#94a3b8') : (check.ok ? '#fde68a' : '#fca5a5');
+
+    return `
+      <button class="btn mono castell-key-btn ${check.ok ? '' : 'castell-key-locked'}"
+        style="border-color:${borderCol};color:${textCol};"
+        onclick="toggleCastellBoxKey('${n.id}','${k.id}')"
+        title="${escHtml(check.ok ? 'Klik untuk memindahkan kunci' : check.reason)}">
+        <div style="text-align:left;min-width:0;">
+          <div style="font-weight:700;font-size:11px;color:#fff;">${escHtml(k.name)}</div>
+          <div style="font-size:9.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${tgtState}</div>
+        </div>
+        <span style="font-size:9.5px;font-weight:700;flex-shrink:0;">${actionLabel}</span>
+      </button>`;
+  };
+
+  let keysHtml = '';
+  if (cfg.scheme === 'MAX_OUT') {
+    keysHtml = `
+      <div class="mono" style="font-size:9.5px;color:#94a3b8;font-weight:700;margin:6px 0 4px;">DAFTAR KUNCI (${st.outTotal}/${st.limit} DI BREAKER)</div>
+      ${cfg.keys.map(renderKeyBtn).join('')}`;
+  } else {
+    keysHtml = `
+      <div class="mono" style="font-size:9.5px;color:#38bdf8;font-weight:700;margin:6px 0 4px;">PRIMARY / KONDISI (${st.pInBox}/${st.pKeys.length} DI BOX)</div>
+      ${st.pKeys.length ? st.pKeys.map(renderKeyBtn).join('') : '<div style="font-size:10px;color:#64748b;margin-bottom:6px;">Belum ada kunci Primary.</div>'}
+      <div class="mono" style="font-size:9.5px;color:#facc15;font-weight:700;margin:8px 0 4px;">SECONDARY / DILEPAS (${st.sOut}/${st.sKeys.length} DI BREAKER)</div>
+      ${st.sKeys.length ? st.sKeys.map(renderKeyBtn).join('') : '<div style="font-size:10px;color:#64748b;margin-bottom:6px;">Belum ada kunci Secondary.</div>'}`;
+  }
+
+  return `
+    <div class="castell-status-box mono">
+      <div style="font-size:9.5px;color:#94a3b8;">SKEMA: <b style="color:#e2e8f0">${st.schemeLabel}</b></div>
+      <div style="font-size:10.5px;font-weight:700;margin-top:3px;color:${st.ready ? '#34d399' : '#facc15'}">${st.statusBadge}</div>
+      ${cfg.requireRackOut ? '<div style="font-size:9px;color:#fbbf24;margin-top:2px;">⚠ Wajib RACK-TEST/OUT untuk cabut kunci VCB/ACB</div>' : ''}
+    </div>
+    ${keysHtml}
+    <button class="btn btn-sm btn-cyan" style="width:100%;justify-content:center;margin-top:8px;" onclick="switchInspectorTab('edit')">⚙️ Edit Konektivitas &amp; Interlock</button>`;
+}
+
+function renderCastellEditHtml(n, copyBarHtml) {
+  const cfg = getCastellConfig(n);
+  const switchNodes = app.nodes.filter(x => CASTELL_SWITCH_TYPES.includes(x.type));
+
+  const slotsHtml = cfg.keys.length ? cfg.keys.map((k, idx) => {
+    const targetNode = app.nodes.find(x => x.id === k.targetId);
+    const canEarth = targetNode && (targetNode.type === 'VCB_20KV' || targetNode.type === 'RMU_3WAY');
+    const optionsHtml = `<option value="">-- Pilih Equipment Target --</option>` + switchNodes.map(sw => {
+      const sel = sw.id === k.targetId ? 'selected' : '';
+      return `<option value="${escHtml(sw.id)}" ${sel}>${escHtml(sw.label)} (${escHtml(sw.id)})</option>`;
+    }).join('');
+
+    return `
+      <div class="castell-slot-card">
+        <div class="row" style="margin-bottom:5px;">
+          <span class="mono" style="font-size:10px;font-weight:700;color:#facc15;">SLOT #${idx + 1}</span>
+          <button type="button" class="btn btn-sm btn-danger" style="padding:2px 6px;" onclick="removeCastellKeySlot('${n.id}','${k.id}')" title="Hapus Kunci">✕ Hapus</button>
+        </div>
+        <div class="grid2" style="margin-bottom:5px;">
+          <div>
+            <label class="lbl">Nama / Kode Kunci</label>
+            <input class="inp mono" value="${escHtml(k.name)}" onchange="updateCastellKeySlot('${n.id}','${k.id}','name',this.value)" />
+          </div>
+          ${cfg.scheme !== 'MAX_OUT' ? `
+          <div>
+            <label class="lbl">Peran Kunci</label>
+            <select class="inp mono" onchange="updateCastellKeySlot('${n.id}','${k.id}','role',this.value)">
+              <option value="PRIMARY" ${k.role === 'PRIMARY' ? 'selected' : ''}>PRIMARY (Kondisi)</option>
+              <option value="SECONDARY" ${k.role === 'SECONDARY' ? 'selected' : ''}>SECONDARY (Dilepas)</option>
+            </select>
+          </div>` : `
+          <div>
+            <label class="lbl">Posisi Kunci</label>
+            <select class="inp mono" onchange="updateCastellKeySlot('${n.id}','${k.id}','location',this.value)">
+              <option value="BREAKER" ${k.location === 'BREAKER' ? 'selected' : ''}>🔒 DI BREAKER</option>
+              <option value="BOX" ${k.location === 'BOX' ? 'selected' : ''}>🔑 DI BOX</option>
+            </select>
+          </div>`}
+        </div>
+        <div style="margin-bottom:5px;">
+          <label class="lbl">Konektivitas Equipment (Breaker / Isolator)</label>
+          <select class="inp mono" onchange="updateCastellKeySlot('${n.id}','${k.id}','targetId',this.value)">
+            ${optionsHtml}
+          </select>
+        </div>
+        <div class="grid2">
+          <div>
+            <label class="lbl">Target Kunci</label>
+            <select class="inp mono" onchange="updateCastellKeySlot('${n.id}','${k.id}','lockTarget',this.value)">
+              <option value="BREAKER" ${k.lockTarget !== 'EARTH_SWITCH' ? 'selected' : ''}>Breaker (ON/OFF)</option>
+              ${canEarth ? `<option value="EARTH_SWITCH" ${k.lockTarget === 'EARTH_SWITCH' ? 'selected' : ''}>Earth Switch</option>` : ''}
+            </select>
+          </div>
+          ${cfg.scheme !== 'MAX_OUT' ? `
+          <div>
+            <label class="lbl">Posisi Kunci</label>
+            <select class="inp mono" onchange="updateCastellKeySlot('${n.id}','${k.id}','location',this.value)">
+              <option value="BREAKER" ${k.location === 'BREAKER' ? 'selected' : ''}>🔒 DI BREAKER</option>
+              <option value="BOX" ${k.location === 'BOX' ? 'selected' : ''}>🔑 DI BOX</option>
+            </select>
+          </div>` : '<div></div>'}
+        </div>
+      </div>`;
+  }).join('') : `<div style="font-size:10.5px;color:#94a3b8;padding:8px;text-align:center;border:1px dashed #334155;border-radius:7px;margin-bottom:8px;">Belum ada slot kunci. Klik tombol tambah di bawah untuk menghubungkan ke breaker.</div>`;
+
+  return `
+    <form onsubmit="saveNodeEdit(event,'${n.id}')" style="display:flex;flex-direction:column;gap:8px;">
+      <div class="card-dark" style="margin-bottom:0;">
+        <div class="mono" style="font-size:10px;font-weight:700;color:#22d3ee;margin-bottom:6px;">IDENTITAS CASTELL BOX</div>
+        <div style="margin-bottom:6px;"><label class="lbl">Label Castell Box</label><input id="en-label" class="inp mono" value="${escHtml(n.label)}"/></div>
+        <div class="grid2" style="margin-bottom:6px;">
+          <div><label class="lbl">Sub-label</label><input id="en-sub" class="inp mono" value="${escHtml(n.sublabel || '')}"/></div>
+          <div><label class="lbl">Warna</label><input id="en-col" type="color" class="inp" style="height:30px;padding:2px;" value="${n.color}"/></div>
+        </div>
+        <input id="en-rating" type="hidden" value="0" />
+        <input id="en-kw" type="hidden" value="0" />
+        <input id="en-ir" type="hidden" value="1" />
+        <input id="en-ilk" type="hidden" value="" />
+        <button type="submit" class="btn btn-sm btn-active-build" style="width:100%;justify-content:center;">Simpan Identitas Box</button>
+      </div>
+
+      <div class="card" style="margin-bottom:0;">
+        <div class="mono" style="font-size:10px;font-weight:700;color:#facc15;margin-bottom:6px;">🔑 SKEMA INTERLOCK CASTELL</div>
+        <div style="margin-bottom:6px;">
+          <label class="lbl">Mode Key Exchange</label>
+          <select class="inp mono" onchange="updateCastellScheme('${n.id}',this.value)">
+            <option value="ANY_PRIMARY" ${cfg.scheme === 'ANY_PRIMARY' ? 'selected' : ''}>Min N Primary di Box → Lepas Secondary (Bus-Tie / 2-of-3)</option>
+            <option value="ALL_PRIMARY" ${cfg.scheme === 'ALL_PRIMARY' ? 'selected' : ''}>Semua Primary di Box → Lepas Secondary (Isolasi / Earth)</option>
+            <option value="MAX_OUT" ${cfg.scheme === 'MAX_OUT' ? 'selected' : ''}>Maksimal K Kunci Keluar Bersamaan (N-out-of-M)</option>
+          </select>
+        </div>
+        ${cfg.scheme === 'ANY_PRIMARY' ? `
+        <div style="margin-bottom:6px;">
+          <label class="lbl">Minimal Kunci Primary di Box (N)</label>
+          <input type="number" min="1" max="20" class="inp mono" value="${cfg.minPrimary}" onchange="updateCastellOption('${n.id}','minPrimary',this.value)" />
+        </div>` : ''}
+        ${cfg.scheme === 'MAX_OUT' ? `
+        <div style="margin-bottom:6px;">
+          <label class="lbl">Maksimal Kunci Boleh di Breaker Bersamaan (K)</label>
+          <input type="number" min="1" max="20" class="inp mono" value="${cfg.maxOut}" onchange="updateCastellOption('${n.id}','maxOut',this.value)" />
+        </div>` : ''}
+        <label style="display:flex;align-items:center;gap:7px;font-size:10.5px;color:#cbd5e1;cursor:pointer;">
+          <input type="checkbox" ${cfg.requireRackOut ? 'checked' : ''} onchange="updateCastellOption('${n.id}','requireRackOut',this.checked)" />
+          <span>Wajib <b>RACK-TEST / RACK-OUT</b> sebelum cabut kunci (VCB/ACB)</span>
+        </label>
+      </div>
+
+      <div class="card-dark" style="margin-bottom:0;">
+        <div class="row" style="margin-bottom:6px;">
+          <span class="mono" style="font-size:10px;font-weight:700;color:#34d399;">SLOT KUNCI &amp; KONEKTIVITAS (${cfg.keys.length})</span>
+        </div>
+        ${slotsHtml}
+        ${cfg.scheme === 'MAX_OUT' ? `
+          <button type="button" class="btn btn-sm btn-active-op" style="width:100%;justify-content:center;" onclick="addCastellKeySlot('${n.id}','PRIMARY')">+ Tambah Kunci Baru</button>
+        ` : `
+          <div class="grid2">
+            <button type="button" class="btn btn-sm btn-cyan" style="justify-content:center;" onclick="addCastellKeySlot('${n.id}','PRIMARY')">+ Kunci Primary</button>
+            <button type="button" class="btn btn-sm btn-active-wire" style="justify-content:center;" onclick="addCastellKeySlot('${n.id}','SECONDARY')">+ Kunci Secondary</button>
+          </div>
+        `}
+      </div>
+
+      ${copyBarHtml}
+      <button type="button" class="btn btn-danger" style="justify-content:center;" onclick="deleteSelected()">🗑 Hapus Castell Box</button>
+    </form>`;
 }
 
 function renderInspector() {
   const body = document.getElementById('insp-body');
+  if (!body) return;
+
   if (app.inspectorTab === 'soe') {
     body.innerHTML = `
       <div class="row" style="margin-bottom:8px;">
@@ -568,13 +1117,13 @@ function renderInspector() {
         <button class="btn btn-sm btn-active-op" onclick="ackAlarms()">Ack All</button>
       </div>
       <div class="mono" style="font-size:10px;display:flex;flex-direction:column;gap:4px;">
-        ${app.logs.map(l => `<div style="padding:5px 7px;border-radius:6px;background:#0b1120;border:1px solid #1e293b;"><span style="color:#64748b">[${l.ts}]</span> <b style="color:${l.level==='ALARM'?'#f87171':l.level==='WARN'?'#fbbf24':'#22d3ee'}">${l.level}</b> ${l.msg}</div>`).join('')}
+        ${app.logs.map(l => `<div style="padding:5px 7px;border-radius:6px;background:#0b1120;border:1px solid #1e293b;"><span style="color:#64748b">[${l.ts}]</span> <b style="color:${l.level==='ALARM'?'#f87171':l.level==='WARN'?'#fbbf24':'#22d3ee'}">${l.level}</b> ${escHtml(l.msg)}</div>`).join('')}
       </div>`;
     return;
   }
 
   if (!app.selectedId) {
-    body.innerHTML = `<div style="text-align:center;padding:30px 10px;color:#64748b;">Klik/tap equipment atau kabel pada SLD untuk operasi & edit detail.</div>`;
+    body.innerHTML = `<div style="text-align:center;padding:30px 10px;color:#64748b;">Klik/tap equipment atau kabel pada SLD untuk operasi &amp; edit detail.</div>`;
     return;
   }
 
@@ -594,13 +1143,13 @@ function renderInspector() {
           <div class="row"><span style="color:#94a3b8">Arus Live</span><b style="color:#22d3ee">${c.live.amps.toFixed(1)} A</b></div>
           <div class="row"><span style="color:#94a3b8">Thermal Load</span><b style="color:${c.live.loadingPct>90?'#f87171':'#fbbf24'}">${c.live.loadingPct.toFixed(1)} %</b></div>
           <div class="row"><span style="color:#94a3b8">Voltage Drop</span><b>${c.live.vdropPct} %</b></div>
-          <div style="font-size:10px;color:#94a3b8;padding-top:6px;border-top:1px solid #334155;">${c.spec}</div>
+          <div style="font-size:10px;color:#94a3b8;padding-top:6px;border-top:1px solid #334155;">${escHtml(c.spec)}</div>
         </div>
         <button class="btn btn-danger" style="width:100%;justify-content:center;" onclick="deleteSelected()">🗑 Hapus Kabel Ini</button>`;
     } else {
       body.innerHTML = `
         <form onsubmit="saveCableEdit(event,'${c.id}')" style="display:flex;flex-direction:column;gap:8px;">
-          <div><label class="lbl">Spesifikasi Kabel</label><input id="ec-spec" class="inp mono" value="${c.spec}"/></div>
+          <div><label class="lbl">Spesifikasi Kabel</label><input id="ec-spec" class="inp mono" value="${escHtml(c.spec)}"/></div>
           <div class="grid2">
             <div><label class="lbl">Ampacity (A)</label><input id="ec-amp" type="number" class="inp mono" value="${c.ampacity}"/></div>
             <div><label class="lbl">Panjang (m)</label><input id="ec-len" type="number" class="inp mono" value="${c.lengthM}"/></div>
@@ -624,17 +1173,21 @@ function renderInspector() {
   const copyBarHtml = (typeof renderInspectorCopyBar === 'function') ? renderInspectorCopyBar(n.id) : '';
 
   if (app.inspectorTab === 'edit') {
+    if (n.type === 'CASTELL_BOX') {
+      body.innerHTML = renderCastellEditHtml(n, copyBarHtml);
+      return;
+    }
     body.innerHTML = `
       <form onsubmit="saveNodeEdit(event,'${n.id}')" style="display:flex;flex-direction:column;gap:8px;">
-        <div><label class="lbl">Label Equipment</label><input id="en-label" class="inp mono" value="${n.label}"/></div>
-        <div><label class="lbl">Sub-label / Spesifikasi</label><input id="en-sub" class="inp mono" value="${n.sublabel || ''}"/></div>
+        <div><label class="lbl">Label Equipment</label><input id="en-label" class="inp mono" value="${escHtml(n.label)}"/></div>
+        <div><label class="lbl">Sub-label / Spesifikasi</label><input id="en-sub" class="inp mono" value="${escHtml(n.sublabel || '')}"/></div>
         <div class="grid2">
           <div><label class="lbl">Rating (A)</label><input id="en-rating" type="number" class="inp mono" value="${n.params.rating || 0}"/></div>
           <div><label class="lbl">Beban (kW)</label><input id="en-kw" type="number" step="0.5" class="inp mono" value="${n.params.kw || n.params.kwCap || 0}"/></div>
         </div>
         <div class="grid2">
           <div><label class="lbl">Pickup Ir (xIn)</label><input id="en-ir" type="number" step="0.05" class="inp mono" value="${n.params.ir || 1.0}"/></div>
-          <div><label class="lbl">Interlock Pair ID</label><input id="en-ilk" class="inp mono" placeholder="Contoh: ACBG-M1" value="${n.params.interlockWith || ''}"/></div>
+          <div><label class="lbl">Interlock Pair ID</label><input id="en-ilk" class="inp mono" placeholder="Contoh: ACBG-M1" value="${escHtml(n.params.interlockWith || '')}"/></div>
         </div>
         <div><label class="lbl">Warna</label><input id="en-col" type="color" class="inp" style="height:32px;padding:2px;" value="${n.color}"/></div>
         <button type="submit" class="btn btn-active-build" style="justify-content:center;">Simpan Perubahan</button>
@@ -648,13 +1201,28 @@ function renderInspector() {
   if (n.type === 'SOURCE_20KV') {
     ctrl = `<button class="btn ${n.params.energized?'btn-danger':'btn-active-op'}" style="width:100%;justify-content:center;" onclick="opToggleSource('${n.id}')">${n.params.energized?'Simulasikan Blackout 20kV':'Pulihkan 20kV Supply'}</button>`;
   } else if (n.type === 'CASTELL_BOX') {
-    ctrl = ['Key-101', 'Key-107', 'Key-202', 'Key-201'].map(kn => `
-      <button class="btn mono" style="width:100%;justify-content:space-between;margin-bottom:5px;border-color:${app.castellKeys[kn]==='BOX'?'#10b981':'#f59e0b'};color:${app.castellKeys[kn]==='BOX'?'#6ee7b7':'#fde68a'}" onclick="toggleCastellKey('${kn}')">
-        <span>${kn}</span><span>${app.castellKeys[kn]==='BOX'?'🔑 DI BOX (Ambil)':'🔒 DI BREAKER (Cabut)'}</span>
-      </button>`).join('');
-  } else if (['VCB_20KV', 'ACB_400V', 'MCCB_400V', 'MCB_RCCB', 'RMU_3WAY', 'ISO_LOADBANK'].includes(n.type)) {
+    ctrl = renderCastellOperateHtml(n);
+  } else if (CASTELL_SWITCH_TYPES.includes(n.type)) {
+    const cLocks = getCastellLocksForNode(n.id);
+    const castellInfoHtml = cLocks.map(({ box, key }) => {
+      const atBrk = key.location === 'BREAKER';
+      const targetTag = key.lockTarget === 'EARTH_SWITCH' ? 'Earth Switch' : 'Breaker';
+      return `
+        <div class="castell-breaker-banner" style="border-color:${atBrk ? 'rgba(16,185,129,0.45)' : 'rgba(250,204,21,0.55)'};background:${atBrk ? 'rgba(6,78,59,0.22)' : 'rgba(120,53,15,0.25)'};">
+          <div class="row" style="margin-bottom:4px;">
+            <span class="mono" style="font-size:10px;font-weight:700;color:${atBrk ? '#6ee7b7' : '#fde68a'};">🔑 ${escHtml(key.name)} (${targetTag})</span>
+            <span class="mono" style="font-size:9px;color:#94a3b8;">${escHtml(box.label)}</span>
+          </div>
+          <div class="grid2">
+            <button class="btn btn-sm mono" style="justify-content:center;border-color:${atBrk ? '#f59e0b' : '#10b981'};color:${atBrk ? '#fde68a' : '#6ee7b7'};" onclick="toggleCastellBoxKey('${box.id}','${key.id}')">${atBrk ? 'Cabut → Box' : 'Pasang ← Box'}</button>
+            <button class="btn btn-sm btn-cyan" style="justify-content:center;" onclick="selectItem('NODE','${box.id}')">Buka Box</button>
+          </div>
+        </div>`;
+    }).join('');
+
     ctrl = `
-      ${n.params.interlockWith ? `<div style="font-size:10px;color:#fde047;margin-bottom:6px;padding:4px 6px;border-radius:6px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);">🔒 Interlocked dengan: <b>${n.params.interlockWith}</b></div>` : ''}
+      ${n.params.interlockWith ? `<div style="font-size:10px;color:#fde047;margin-bottom:6px;padding:4px 6px;border-radius:6px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);">🔒 Interlocked dengan: <b>${escHtml(n.params.interlockWith)}</b></div>` : ''}
+      ${castellInfoHtml}
       <div class="grid2" style="margin-bottom:6px;">
         <button class="btn btn-active-op" style="justify-content:center;" onclick="opBreaker('${n.id}',true)">CLOSE (ON)</button>
         <button class="btn btn-danger" style="justify-content:center;" onclick="opBreaker('${n.id}',false)">OPEN (OFF)</button>
@@ -704,8 +1272,7 @@ function renderInspector() {
       </div>`;
   }
 
-  body.innerHTML = `
-    <div class="card">${ctrl || '<div style="color:#94a3b8">Equipment pasif / beban. Gunakan tab Edit Detail untuk ubah kW/rating.</div>'}</div>
+  const telemetryHtml = n.type === 'CASTELL_BOX' ? '' : `
     <div class="card-dark mono">
       <div style="font-size:10px;font-weight:700;color:#22d3ee;margin-bottom:6px;">LIVE TELEMETRI</div>
       <div class="row"><span style="color:#94a3b8">Status</span><b style="color:${n.live.energized?'#34d399':'#64748b'}">${n.live.sourceOrigin}</b></div>
@@ -713,12 +1280,16 @@ function renderInspector() {
       <div class="row"><span style="color:#94a3b8">Arus</span><b style="color:#34d399">${n.live.amps.toFixed(1)} A</b></div>
       <div class="row"><span style="color:#94a3b8">Daya Aktif</span><b style="color:#22d3ee">${n.live.kw.toFixed(1)} kW</b></div>
       <div class="row"><span style="color:#94a3b8">Loading</span><b style="color:${n.live.loadingPct>90?'#f87171':'#fbbf24'}">${n.live.loadingPct.toFixed(1)} %</b></div>
-    </div>
+    </div>`;
+
+  body.innerHTML = `
+    <div class="card">${ctrl || '<div style="color:#94a3b8">Equipment pasif / beban. Gunakan tab Edit Detail untuk ubah kW/rating.</div>'}</div>
+    ${telemetryHtml}
     ${copyBarHtml}`;
 }
 
 // =========================================================================
-// 9. OPERATION & EDIT HANDLERS (WITH TR-ACB <-> GEN-ACB INTERLOCK)
+// 9. OPERATION & EDIT HANDLERS (WITH CASTELL & TR-ACB <-> GEN-ACB INTERLOCK)
 // =========================================================================
 function opToggleSource(id) {
   const n = app.nodes.find(x => x.id === id);
@@ -728,14 +1299,22 @@ function opToggleSource(id) {
 }
 function opBreaker(id, close) {
   const n = app.nodes.find(x => x.id === id);
+  if (!n) return;
   if (n.params.loto) return toast(`LOTO AKTIF: Lepas gembok LOTO pada ${n.label}!`, 'error');
   if (close) {
     if (n.params.tripped) return toast('Reset Trip Relay sebelum menutup breaker!', 'error');
     if (n.params.racked && n.params.racked !== 'IN') return toast('Posisikan RACK-IN sebelum menutup breaker!', 'warn');
     if (n.params.esClosed) return toast('INTERLOCK: Buka Earth Switch sebelum menutup breaker!', 'error');
-    if (n.params.keyReq && app.castellKeys[n.params.keyReq] !== 'BREAKER') {
-      return toast(`CASTELL INTERLOCK: Pasang ${n.params.keyReq} ke ${n.label} terlebih dahulu!`, 'error');
+
+    // Per-box Castell Key Interlock check
+    const cLocks = getCastellLocksForNode(n.id, 'BREAKER');
+    for (const lock of cLocks) {
+      if (lock.key.location !== 'BREAKER') {
+        addLog('WARN', `[CASTELL BLOCK] ${n.label} tidak bisa CLOSE: ${lock.key.name} masih di ${lock.box.label}.`);
+        return toast(`CASTELL INTERLOCK (${lock.box.label}): Pasang ${lock.key.name} ke ${n.label} terlebih dahulu!`, 'error');
+      }
     }
+
     if (n.params.interlockWith) {
       const pair = app.nodes.find(x => x.id === n.params.interlockWith);
       if (pair && pair.params.closed) {
@@ -756,9 +1335,20 @@ function opRack(id, pos) {
 }
 function opEarthSwitch(id) {
   const n = app.nodes.find(x => x.id === id);
-  if (!n.params.esClosed && n.params.closed) return toast('INTERLOCK: Buka breaker sebelum menutup Earth Switch!', 'error');
+  if (!n) return;
+  if (!n.params.esClosed) {
+    if (n.params.closed) return toast('INTERLOCK: Buka breaker sebelum menutup Earth Switch!', 'error');
+    const esLocks = getCastellLocksForNode(n.id, 'EARTH_SWITCH');
+    for (const lock of esLocks) {
+      if (lock.key.location !== 'BREAKER') {
+        addLog('WARN', `[CASTELL BLOCK] Earth Switch ${n.label} tidak bisa CLOSE: ${lock.key.name} masih di ${lock.box.label}.`);
+        return toast(`CASTELL INTERLOCK (${lock.box.label}): Pasang ${lock.key.name} ke Earth Switch ${n.label} terlebih dahulu!`, 'error');
+      }
+    }
+  }
   n.params.esClosed = !n.params.esClosed;
-  runSimulation(); renderAll();
+  addLog('INFO', `[EARTH SWITCH] ${n.label} → ${n.params.esClosed ? 'CLOSED (GROUNDED)' : 'OPEN'}`);
+  pushHistory(); runSimulation(); renderAll();
 }
 function opLoto(id) { const n = app.nodes.find(x => x.id === id); n.params.loto = !n.params.loto; renderAll(); }
 function opGen(id, start) {
@@ -782,11 +1372,13 @@ function saveNodeEdit(e, id) {
   const n = app.nodes.find(x => x.id === id);
   n.label = document.getElementById('en-label').value;
   n.sublabel = document.getElementById('en-sub').value;
-  n.params.rating = parseFloat(document.getElementById('en-rating').value) || 0;
-  const kwVal = parseFloat(document.getElementById('en-kw').value) || 0;
-  if (n.type === 'VFD_STARTER') n.params.kwCap = kwVal; else n.params.kw = kwVal;
-  n.params.ir = parseFloat(document.getElementById('en-ir').value) || 1.0;
-  n.params.interlockWith = document.getElementById('en-ilk').value.trim();
+  if (n.type !== 'CASTELL_BOX') {
+    n.params.rating = parseFloat(document.getElementById('en-rating').value) || 0;
+    const kwVal = parseFloat(document.getElementById('en-kw').value) || 0;
+    if (n.type === 'VFD_STARTER') n.params.kwCap = kwVal; else n.params.kw = kwVal;
+    n.params.ir = parseFloat(document.getElementById('en-ir').value) || 1.0;
+    n.params.interlockWith = document.getElementById('en-ilk').value.trim();
+  }
   n.color = document.getElementById('en-col').value;
   pushHistory(); runSimulation(); renderAll();
   toast(`Equipment ${n.label} diperbarui.`, 'success');
@@ -834,18 +1426,27 @@ function placeNewNodeAt(type, wx, wy) {
   if (!cat) return;
   const id = type.slice(0, 4) + '-' + Math.floor(100 + Math.random() * 899);
   const step = app.snapToGrid ? 20 : 1;
+  const params = JSON.parse(JSON.stringify(cat.defaults || {}));
+  if (type === 'CASTELL_BOX') {
+    params.castell = createDefaultCastellConfig();
+  }
   app.nodes.push({
-    id, type, label: id, sublabel: cat.name,
+    id, type, label: id, sublabel: type === 'CASTELL_BOX' ? 'Castell Interlock' : cat.name,
     x: Math.round((wx - cat.w / 2) / step) * step,
     y: Math.round((wy - cat.h / 2) / step) * step,
     w: cat.w, h: cat.h, color: cat.color,
-    params: JSON.parse(JSON.stringify(cat.defaults || {})),
+    params,
     live: { energized: false, voltage: 0, sourceOrigin: 'DEAD', kw: 0, kva: 0, amps: 0, loadingPct: 0 }
   });
   setAppMode('BUILD');
   selectItem('NODE', id);
+  if (type === 'CASTELL_BOX') {
+    openInspectorTab('edit');
+    toast(`Castell Box baru (${id}) ditambahkan! Atur kunci & konektivitas di tab Edit Detail.`, 'success');
+  } else {
+    toast(`Ditambahkan: ${id} (${cat.name})`, 'success');
+  }
   pushHistory(); runSimulation(); renderAll();
-  toast(`Ditambahkan: ${id} (${cat.name})`, 'success');
 }
 
 function placeNewNodeAtCenter(type) {
@@ -857,7 +1458,7 @@ function placeNewNodeAtCenter(type) {
 
 // Unified Pointer Drag from Catalog (Works on Android Acode/Spck + PC)
 let catDrag = null;
-const ghostEl = document.getElementById('drag-ghost');
+const ghostEl = typeof document !== 'undefined' ? document.getElementById('drag-ghost') : null;
 
 function onCatalogPointerDown(type, e) {
   if (e.button && e.button !== 0) return;
@@ -887,7 +1488,10 @@ function onPortClick(nodeId, portName, e) {
     toast(`Kabel ${cid} terhubung!`, 'success');
   }
 }
-function clearWirePreview() { document.getElementById('layer-wire-preview').innerHTML = ''; }
+function clearWirePreview() {
+  const el = document.getElementById('layer-wire-preview');
+  if (el) el.innerHTML = '';
+}
 
 function cloneSelected() {
   if (app.selectedType !== 'NODE' || !app.selectedId) return;
@@ -897,10 +1501,28 @@ function cloneSelected() {
   copy.id = orig.type.slice(0, 4) + '-' + Math.floor(100 + Math.random() * 899);
   copy.label = copy.id;
   copy.x += 40; copy.y += 40;
+  // Pastikan duplikat Castell Box tidak membajak breaker sistem asli
+  if (copy.type === 'CASTELL_BOX' && copy.params && copy.params.castell && Array.isArray(copy.params.castell.keys)) {
+    copy.params.castell.keys.forEach((k, idx) => {
+      k.id = 'k-' + Date.now().toString(36) + '-' + idx;
+      k.targetId = '';
+    });
+  }
   app.nodes.push(copy);
   selectItem('NODE', copy.id);
   pushHistory(); runSimulation(); renderAll();
   toast(`Duplikat: ${copy.id}`, 'success');
+}
+
+function cleanupCastellTargetsForDeleted(deletedIds) {
+  if (!deletedIds || !deletedIds.size) return;
+  app.nodes.forEach(n => {
+    if (n.type !== 'CASTELL_BOX') return;
+    const cfg = getCastellConfig(n);
+    cfg.keys.forEach(k => {
+      if (k.targetId && deletedIds.has(k.targetId)) k.targetId = '';
+    });
+  });
 }
 
 function deleteSelected() {
@@ -908,6 +1530,7 @@ function deleteSelected() {
     const delSet = new Set(app.multiSelectedIds);
     app.nodes = app.nodes.filter(n => !delSet.has(n.id));
     app.cables = app.cables.filter(c => !delSet.has(c.fromId) && !delSet.has(c.toId));
+    cleanupCastellTargetsForDeleted(delSet);
     const cnt = delSet.size;
     app.multiSelectedIds = [];
     app.selectedId = null; app.selectedType = null;
@@ -917,8 +1540,10 @@ function deleteSelected() {
   }
   if (!app.selectedId) return;
   if (app.selectedType === 'NODE') {
+    const delSet = new Set([app.selectedId]);
     app.nodes = app.nodes.filter(n => n.id !== app.selectedId);
     app.cables = app.cables.filter(c => c.fromId !== app.selectedId && c.toId !== app.selectedId);
+    cleanupCastellTargetsForDeleted(delSet);
   } else if (app.selectedType === 'CABLE') {
     app.cables = app.cables.filter(c => c.id !== app.selectedId);
   }
@@ -962,7 +1587,7 @@ function renderTemplateLists() {
   document.getElementById('tpl-user-list').innerHTML = users.length ? users.map(u => `
     <div class="card" style="padding:8px 10px;margin-bottom:6px;">
       <div class="row" style="margin-bottom:4px;">
-        <div><b style="color:#fde68a">${u.name}</b> <span class="mono" style="font-size:9.5px;color:#64748b">(${u.updatedAt})</span><div style="font-size:10px;color:#94a3b8">${u.desc || '-'}</div></div>
+        <div><b style="color:#fde68a">${escHtml(u.name)}</b> <span class="mono" style="font-size:9.5px;color:#64748b">(${u.updatedAt})</span><div style="font-size:10px;color:#94a3b8">${escHtml(u.desc || '-')}</div></div>
       </div>
       <div style="display:flex;gap:5px;flex-wrap:wrap;">
         <button class="btn btn-sm btn-active-op" onclick="loadUserTemplate('${u.id}')">Muat</button>
@@ -1001,6 +1626,7 @@ function loadBuiltInTemplate(id) {
   }
   const d = createMasterKipAData();
   app.nodes = d.nodes; app.cables = d.cables; app.zones = d.zones; app.castellKeys = d.castellKeys; app.selectedId = null; app.multiSelectedIds = [];
+  sanitizeLoadedNodes(app.nodes);
   pushHistory(); runSimulation(); renderAll();
   if (id === 'focus_mech') jumpToZone('z5');
   else if (id === 'focus_bs') jumpToZone('z6');
@@ -1010,6 +1636,7 @@ function loadBuiltInTemplate(id) {
 }
 
 function sanitizeLoadedNodes(nodes) {
+  const legacyKeys = app.castellKeys || { 'Key-101': 'BREAKER', 'Key-201': 'BREAKER', 'Key-107': 'BOX', 'Key-202': 'BOX' };
   (nodes || []).forEach(n => {
     if (!n.params) n.params = {};
     if (n.type === 'GEN_DIESEL') n.params.cranking = false;
@@ -1017,17 +1644,40 @@ function sanitizeLoadedNodes(nodes) {
       const s = Number(n.params.soc);
       n.params.soc = Number.isFinite(s) ? Math.min(100, Math.max(0, s)) : 98.5;
     }
+    if (n.type === 'CASTELL_BOX') {
+      if (!n.params.castell || !Array.isArray(n.params.castell.keys)) {
+        if (n.id === 'KEY-BOX') {
+          // Migrasi otomatis template lama khusus KEY-BOX bawaan MVSB
+          n.params.castell = {
+            scheme: 'ANY_PRIMARY',
+            minPrimary: 1,
+            maxOut: 2,
+            requireRackOut: false,
+            keys: [
+              { id: 'k-101', name: 'Key-101', role: 'PRIMARY',   targetId: 'VCB-101', lockTarget: 'BREAKER', location: legacyKeys['Key-101'] || 'BREAKER' },
+              { id: 'k-201', name: 'Key-201', role: 'PRIMARY',   targetId: 'VCB-201', lockTarget: 'BREAKER', location: legacyKeys['Key-201'] || 'BREAKER' },
+              { id: 'k-107', name: 'Key-107', role: 'SECONDARY', targetId: 'VCB-107', lockTarget: 'BREAKER', location: legacyKeys['Key-107'] || 'BOX' },
+              { id: 'k-202', name: 'Key-202', role: 'SECONDARY', targetId: 'VCB-202', lockTarget: 'BREAKER', location: legacyKeys['Key-202'] || 'BOX' }
+            ]
+          };
+        } else {
+          n.params.castell = createDefaultCastellConfig();
+        }
+      } else {
+        getCastellConfig(n);
+      }
+    }
   });
 }
 
 function loadUserTemplate(id) {
   const t = getUserTemplates().find(x => x.id === id);
   if (!t) return;
+  app.castellKeys = JSON.parse(JSON.stringify(t.data.castellKeys || { 'Key-101': 'BREAKER', 'Key-201': 'BREAKER', 'Key-107': 'BOX', 'Key-202': 'BOX' }));
   app.nodes = JSON.parse(JSON.stringify(t.data.nodes || []));
   sanitizeLoadedNodes(app.nodes);
   app.cables = JSON.parse(JSON.stringify(t.data.cables || []));
   app.zones = JSON.parse(JSON.stringify(t.data.zones || []));
-  app.castellKeys = JSON.parse(JSON.stringify(t.data.castellKeys || { 'Key-101': 'BREAKER', 'Key-201': 'BREAKER', 'Key-107': 'BOX', 'Key-202': 'BOX' }));
   app.selectedId = null; app.multiSelectedIds = [];
   pushHistory(); runSimulation(); renderAll(); jumpToZone('all');
   closeTemplateModal();
@@ -1080,7 +1730,6 @@ function importJSONFile(e) {
   const r = new FileReader();
   r.onload = () => { document.getElementById('tpl-import-text').value = r.result; applyImportJSONText(); };
   r.readAsText(f);
-  // [BUGFIX] Reset input file agar file yang sama dapat di-upload ulang
   e.target.value = '';
 }
 
@@ -1088,8 +1737,8 @@ function applyImportJSONText() {
   try {
     const d = JSON.parse(document.getElementById('tpl-import-text').value);
     if (!d.nodes || !d.cables) throw new Error('Format JSON harus memiliki nodes & cables');
-    app.nodes = d.nodes; sanitizeLoadedNodes(app.nodes); app.cables = d.cables; app.zones = d.zones || [];
     if (d.castellKeys) app.castellKeys = d.castellKeys;
+    app.nodes = d.nodes; sanitizeLoadedNodes(app.nodes); app.cables = d.cables; app.zones = d.zones || [];
     app.selectedId = null; app.multiSelectedIds = [];
     pushHistory(); runSimulation(); renderAll(); closeTemplateModal();
     toast('Import JSON berhasil!', 'success');
@@ -1142,13 +1791,16 @@ function addLog(level, msg) {
   app.logs.unshift({ ts, level, msg, ack: level === 'INFO' });
   if (app.logs.length > 100) app.logs.pop();
   const unack = app.logs.filter(l => !l.ack).length;
-  document.getElementById('kpi-alarm-count').textContent = unack;
-  document.getElementById('kpi-alarm-dot').style.background = unack > 0 ? '#ef4444' : '#10b981';
+  const cntEl = document.getElementById('kpi-alarm-count');
+  const dotEl = document.getElementById('kpi-alarm-dot');
+  if (cntEl) cntEl.textContent = unack;
+  if (dotEl) dotEl.style.background = unack > 0 ? '#ef4444' : '#10b981';
 }
 function ackAlarms() { app.logs.forEach(l => l.ack = true); document.getElementById('kpi-alarm-count').textContent = '0'; document.getElementById('kpi-alarm-dot').style.background = '#10b981'; renderInspector(); }
 
 function toast(msg, type = 'info') {
   const box = document.getElementById('toast-box');
+  if (!box) return;
   const el = document.createElement('div');
   el.className = `toast toast-${type}`; el.textContent = msg;
   box.appendChild(el);
@@ -1188,7 +1840,6 @@ function cycleMinimapSize() {
 }
 
 function initPanelResizers() {
-  // Right panel left-edge resize
   const rHandle = document.getElementById('resize-right');
   rHandle.addEventListener('pointerdown', e => {
     e.preventDefault(); rHandle.setPointerCapture(e.pointerId); rHandle.classList.add('active');
@@ -1199,7 +1850,6 @@ function initPanelResizers() {
     rHandle.addEventListener('pointermove', onMove); rHandle.addEventListener('pointerup', onUp);
   });
 
-  // Left panel right-edge resize
   const lHandle = document.getElementById('resize-left');
   lHandle.addEventListener('pointerdown', e => {
     e.preventDefault(); lHandle.setPointerCapture(e.pointerId); lHandle.classList.add('active');
@@ -1210,7 +1860,6 @@ function initPanelResizers() {
     lHandle.addEventListener('pointermove', onMove); lHandle.addEventListener('pointerup', onUp);
   });
 
-  // Minimap top-left corner resize
   const mHandle = document.getElementById('resize-minimap');
   mHandle.addEventListener('pointerdown', e => {
     e.preventDefault(); e.stopPropagation(); mHandle.setPointerCapture(e.pointerId);
@@ -1256,7 +1905,7 @@ function selectItem(type, id, e) {
 // =========================================================================
 // 13. CAMERA, PAN, PINCH-TO-ZOOM & UNIFIED POINTER EVENTS
 // =========================================================================
-const svgEl = document.getElementById('sld-svg');
+const svgEl = typeof document !== 'undefined' ? document.getElementById('sld-svg') : null;
 function applyCamera() {
   document.getElementById('viewport').setAttribute('transform', `translate(${app.panX}, ${app.panY}) scale(${app.scale})`);
   document.getElementById('zoom-label').textContent = Math.round(app.scale * 100) + '%';
@@ -1282,15 +1931,17 @@ function jumpToZone(zid) {
 }
 
 // Minimap click/pan
-document.getElementById('minimap-svg').addEventListener('pointerdown', e => {
-  const r = e.currentTarget.getBoundingClientRect();
-  const wx = ((e.clientX - r.left) / r.width) * 4200;
-  const wy = ((e.clientY - r.top) / r.height) * 2200;
-  const sr = svgEl.getBoundingClientRect();
-  app.panX = sr.width / 2 - wx * app.scale;
-  app.panY = sr.height / 2 - wy * app.scale;
-  applyCamera();
-});
+if (typeof document !== 'undefined' && document.getElementById('minimap-svg')) {
+  document.getElementById('minimap-svg').addEventListener('pointerdown', e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const wx = ((e.clientX - r.left) / r.width) * 4200;
+    const wy = ((e.clientY - r.top) / r.height) * 2200;
+    const sr = svgEl.getBoundingClientRect();
+    app.panX = sr.width / 2 - wx * app.scale;
+    app.panY = sr.height / 2 - wy * app.scale;
+    applyCamera();
+  });
+}
 
 // Unified Pointer Events for Pan, Pinch-to-Zoom, Node Drag, Multi-Drag & Catalog Drag
 let activePointers = new Map();
@@ -1320,148 +1971,151 @@ function onNodePointerDown(id, e) {
   }
 }
 
-svgEl.addEventListener('pointerdown', e => {
-  if (e.button && e.button !== 0) return;
-  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (activePointers.size === 2) {
-    isPan = false; draggingNode = null; marqueeStart = null;
-    const pts = [...activePointers.values()];
-    pinchDist0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-    pinchScale0 = app.scale;
-    return;
-  }
-  if (app.armedTapType) {
-    const w = screenToWorld(e.clientX, e.clientY);
-    placeNewNodeAt(app.armedTapType, w.x, w.y);
-    app.armedTapType = null; renderPalette();
-    return;
-  }
-  if (e.target.closest('.sld-node') || e.target.closest('.sld-cable') || e.target.closest('.port-dot')) return;
-  if (e.shiftKey && app.mode === 'BUILD') {
-    marqueeStart = screenToWorld(e.clientX, e.clientY);
-    return;
-  }
-  isPan = true; panStart = { x: e.clientX - app.panX, y: e.clientY - app.panY };
-});
-
-window.addEventListener('pointermove', e => {
-  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (activePointers.size === 2 && pinchDist0 > 0) {
-    const pts = [...activePointers.values()];
-    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-    app.scale = Math.min(2.2, Math.max(0.16, pinchScale0 * (d / pinchDist0)));
-    applyCamera(); return;
-  }
-  if (catDrag) {
-    if (Math.hypot(e.clientX - catDrag.startX, e.clientY - catDrag.startY) > 6) {
-      catDrag.moved = true;
-      ghostEl.style.display = 'block';
-      ghostEl.textContent = '+ ' + catDrag.name;
-      ghostEl.style.left = e.clientX + 'px';
-      ghostEl.style.top = e.clientY + 'px';
+if (svgEl) {
+  svgEl.addEventListener('pointerdown', e => {
+    if (e.button && e.button !== 0) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2) {
+      isPan = false; draggingNode = null; marqueeStart = null;
+      const pts = [...activePointers.values()];
+      pinchDist0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      pinchScale0 = app.scale;
+      return;
     }
-    return;
-  }
-  const w = screenToWorld(e.clientX, e.clientY);
-  if (marqueeStart) {
-    const x = Math.min(marqueeStart.x, w.x), y = Math.min(marqueeStart.y, w.y);
-    const mw = Math.abs(w.x - marqueeStart.x), mh = Math.abs(w.y - marqueeStart.y);
-    document.getElementById('layer-wire-preview').innerHTML =
-      `<rect x="${x}" y="${y}" width="${mw}" height="${mh}" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 4"/>`;
-    return;
-  }
-  if (draggingNode) {
-    const step = app.snapToGrid ? 20 : 1;
-    const newX = Math.round((w.x - dragOff.x) / step) * step;
-    const newY = Math.round((w.y - dragOff.y) / step) * step;
-    if (newX !== draggingNode.x || newY !== draggingNode.y) dragMoved = true;
-    if (dragGroupOrigins && dragGroupOrigins[draggingNode.id]) {
-      const dx = newX - dragGroupOrigins[draggingNode.id].x;
-      const dy = newY - dragGroupOrigins[draggingNode.id].y;
-      Object.keys(dragGroupOrigins).forEach(nid => {
-        const nd = app.nodes.find(x => x.id === nid);
-        if (nd) {
-          nd.x = dragGroupOrigins[nid].x + dx;
-          nd.y = dragGroupOrigins[nid].y + dy;
-        }
-      });
-    } else {
-      draggingNode.x = newX;
-      draggingNode.y = newY;
-    }
-    renderCanvas();
-  } else if (isPan) {
-    app.panX = e.clientX - panStart.x; app.panY = e.clientY - panStart.y;
-    applyCamera();
-  } else if (app.wireStart) {
-    const d = buildOrthogonalPath(app.wireStart, w);
-    document.getElementById('layer-wire-preview').innerHTML = `<path d="${d}" fill="none" stroke="#facc15" stroke-width="3" stroke-dasharray="6 4"/>`;
-  }
-});
-
-window.addEventListener('pointerup', e => {
-  activePointers.delete(e.pointerId);
-  if (marqueeStart) {
-    const w = screenToWorld(e.clientX, e.clientY);
-    const x1 = Math.min(marqueeStart.x, w.x), x2 = Math.max(marqueeStart.x, w.x);
-    const y1 = Math.min(marqueeStart.y, w.y), y2 = Math.max(marqueeStart.y, w.y);
-    clearWirePreview();
-    if (Math.hypot(x2 - x1, y2 - y1) > 10) {
-      const hits = app.nodes.filter(n => n.x + n.w >= x1 && n.x <= x2 && n.y + n.h >= y1 && n.y <= y2).map(n => n.id);
-      app.multiSelectedIds = hits;
-      app.selectedType = hits.length ? 'NODE' : null;
-      app.selectedId = hits.length ? hits[0] : null;
-      if (hits.length) toast(`${hits.length} equipment terpilih (Shift+Drag).`, 'info');
-      renderAll();
-    }
-    marqueeStart = null;
-  }
-  if (catDrag) {
-    ghostEl.style.display = 'none';
-    const r = svgEl.getBoundingClientRect();
-    if (catDrag.moved && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+    if (app.armedTapType) {
       const w = screenToWorld(e.clientX, e.clientY);
-      placeNewNodeAt(catDrag.type, w.x, w.y);
-    } else if (!catDrag.moved) {
-      app.armedTapType = app.armedTapType === catDrag.type ? null : catDrag.type;
-      renderPalette();
-      if (app.armedTapType) toast(`Tap area kosong di kanvas untuk menaruh ${catDrag.name}.`, 'info');
+      placeNewNodeAt(app.armedTapType, w.x, w.y);
+      app.armedTapType = null; renderPalette();
+      return;
     }
-    catDrag = null;
-  }
-  if (draggingNode) {
-    if (dragMoved) pushHistory();
-    draggingNode = null;
-    dragGroupOrigins = null;
-    dragMoved = false;
-    renderMinimap();
-  }
-  isPan = false;
-});
+    if (e.target.closest('.sld-node') || e.target.closest('.sld-cable') || e.target.closest('.port-dot')) return;
+    if (e.shiftKey && app.mode === 'BUILD') {
+      marqueeStart = screenToWorld(e.clientX, e.clientY);
+      return;
+    }
+    isPan = true; panStart = { x: e.clientX - app.panX, y: e.clientY - app.panY };
+  });
 
-svgEl.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.1 : 0.91); }, { passive: false });
+  svgEl.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.1 : 0.91); }, { passive: false });
+}
 
-window.addEventListener('keydown', e => {
-  // [BUGFIX] Abaikan shortcut saat fokus di INPUT, TEXTAREA, atau SELECT
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-  if (typeof handleExtensionKeydown === 'function' && handleExtensionKeydown(e)) return;
-  if (e.key.toLowerCase() === 'w' && !e.ctrlKey && !e.metaKey) setTool('WIRE');
-  if (e.key.toLowerCase() === 'v' && !e.ctrlKey && !e.metaKey) setTool('SELECT');
-  if (e.key === 'Escape') { app.wireStart = null; app.armedTapType = null; app.multiSelectedIds = []; clearWirePreview(); setTool('SELECT'); renderPalette(); renderAll(); }
-  if (e.key === 'Delete') deleteSelected();
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
-});
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointermove', e => {
+    if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2 && pinchDist0 > 0) {
+      const pts = [...activePointers.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      app.scale = Math.min(2.2, Math.max(0.16, pinchScale0 * (d / pinchDist0)));
+      applyCamera(); return;
+    }
+    if (catDrag) {
+      if (Math.hypot(e.clientX - catDrag.startX, e.clientY - catDrag.startY) > 6) {
+        catDrag.moved = true;
+        ghostEl.style.display = 'block';
+        ghostEl.textContent = '+ ' + catDrag.name;
+        ghostEl.style.left = e.clientX + 'px';
+        ghostEl.style.top = e.clientY + 'px';
+      }
+      return;
+    }
+    const w = screenToWorld(e.clientX, e.clientY);
+    if (marqueeStart) {
+      const x = Math.min(marqueeStart.x, w.x), y = Math.min(marqueeStart.y, w.y);
+      const mw = Math.abs(w.x - marqueeStart.x), mh = Math.abs(w.y - marqueeStart.y);
+      document.getElementById('layer-wire-preview').innerHTML =
+        `<rect x="${x}" y="${y}" width="${mw}" height="${mh}" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 4"/>`;
+      return;
+    }
+    if (draggingNode) {
+      const step = app.snapToGrid ? 20 : 1;
+      const newX = Math.round((w.x - dragOff.x) / step) * step;
+      const newY = Math.round((w.y - dragOff.y) / step) * step;
+      if (newX !== draggingNode.x || newY !== draggingNode.y) dragMoved = true;
+      if (dragGroupOrigins && dragGroupOrigins[draggingNode.id]) {
+        const dx = newX - dragGroupOrigins[draggingNode.id].x;
+        const dy = newY - dragGroupOrigins[draggingNode.id].y;
+        Object.keys(dragGroupOrigins).forEach(nid => {
+          const nd = app.nodes.find(x => x.id === nid);
+          if (nd) {
+            nd.x = dragGroupOrigins[nid].x + dx;
+            nd.y = dragGroupOrigins[nid].y + dy;
+          }
+        });
+      } else {
+        draggingNode.x = newX;
+        draggingNode.y = newY;
+      }
+      renderCanvas();
+    } else if (isPan) {
+      app.panX = e.clientX - panStart.x; app.panY = e.clientY - panStart.y;
+      applyCamera();
+    } else if (app.wireStart) {
+      const d = buildOrthogonalPath(app.wireStart, w);
+      document.getElementById('layer-wire-preview').innerHTML = `<path d="${d}" fill="none" stroke="#facc15" stroke-width="3" stroke-dasharray="6 4"/>`;
+    }
+  });
 
-// Boot
-window.onload = function () {
-  initPanelResizers();
-  renderPalette();
-  if (typeof loadActiveDefaultWorkspace === 'function') {
-    loadActiveDefaultWorkspace(true);
-  } else {
-    loadBuiltInTemplate('master');
-  }
-  if (typeof initExtensions === 'function') initExtensions();
-  addLog('INFO', 'KIP A SLD (Full ACB pada IT, MECH & BS) siap.');
-};
+  window.addEventListener('pointerup', e => {
+    activePointers.delete(e.pointerId);
+    if (marqueeStart) {
+      const w = screenToWorld(e.clientX, e.clientY);
+      const x1 = Math.min(marqueeStart.x, w.x), x2 = Math.max(marqueeStart.x, w.x);
+      const y1 = Math.min(marqueeStart.y, w.y), y2 = Math.max(marqueeStart.y, w.y);
+      clearWirePreview();
+      if (Math.hypot(x2 - x1, y2 - y1) > 10) {
+        const hits = app.nodes.filter(n => n.x + n.w >= x1 && n.x <= x2 && n.y + n.h >= y1 && n.y <= y2).map(n => n.id);
+        app.multiSelectedIds = hits;
+        app.selectedType = hits.length ? 'NODE' : null;
+        app.selectedId = hits.length ? hits[0] : null;
+        if (hits.length) toast(`${hits.length} equipment terpilih (Shift+Drag).`, 'info');
+        renderAll();
+      }
+      marqueeStart = null;
+    }
+    if (catDrag) {
+      ghostEl.style.display = 'none';
+      const r = svgEl.getBoundingClientRect();
+      if (catDrag.moved && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+        const w = screenToWorld(e.clientX, e.clientY);
+        placeNewNodeAt(catDrag.type, w.x, w.y);
+      } else if (!catDrag.moved) {
+        app.armedTapType = app.armedTapType === catDrag.type ? null : catDrag.type;
+        renderPalette();
+        if (app.armedTapType) toast(`Tap area kosong di kanvas untuk menaruh ${catDrag.name}.`, 'info');
+      }
+      catDrag = null;
+    }
+    if (draggingNode) {
+      if (dragMoved) pushHistory();
+      draggingNode = null;
+      dragGroupOrigins = null;
+      dragMoved = false;
+      renderMinimap();
+    }
+    isPan = false;
+  });
+
+  window.addEventListener('keydown', e => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    if (typeof handleExtensionKeydown === 'function' && handleExtensionKeydown(e)) return;
+    if (e.key.toLowerCase() === 'w' && !e.ctrlKey && !e.metaKey) setTool('WIRE');
+    if (e.key.toLowerCase() === 'v' && !e.ctrlKey && !e.metaKey) setTool('SELECT');
+    if (e.key === 'Escape') { app.wireStart = null; app.armedTapType = null; app.multiSelectedIds = []; clearWirePreview(); setTool('SELECT'); renderPalette(); renderAll(); }
+    if (e.key === 'Delete') deleteSelected();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  });
+
+  // Boot
+  window.onload = function () {
+    initPanelResizers();
+    renderPalette();
+    if (typeof loadActiveDefaultWorkspace === 'function') {
+      loadActiveDefaultWorkspace(true);
+    } else {
+      loadBuiltInTemplate('master');
+    }
+    if (typeof initExtensions === 'function') initExtensions();
+    addLog('INFO', 'KIP A SLD (Independent Castell Key Exchange + Full ACB) siap.');
+  };
+}
